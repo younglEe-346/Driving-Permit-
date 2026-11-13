@@ -1,0 +1,109 @@
+using System;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+/// <summary>
+/// Reads the "Session" action map: finish / restart the exam and the testing keys
+/// (frame-rate switch, teleports, parking poses, trip reset). Forwards them as events.
+/// </summary>
+public class SessionInput : MonoBehaviour
+{
+    [SerializeField] InputActionAsset actions;
+    [SerializeField] string mapName = "Session";
+
+    InputActionMap map;
+    InputAction finish, restart, fps30, fps144, fpsFree, resetTrip, teleport, parkPose;
+
+    public event Action FinishPressed;
+    public event Action RestartPressed;
+    /// <summary>Target frame rate; 0 means unlimited.</summary>
+    public event Action<int> FrameRateRequested;
+    public event Action TripResetPressed;
+    /// <summary>0-based teleport point index (keys 1..7).</summary>
+    public event Action<int> TeleportRequested;
+    /// <summary>0, 1, 2 = parking poses A, B, C (keys F5, F6, F7).</summary>
+    public event Action<int> ParkingPoseRequested;
+
+    void Awake()
+    {
+        if (!Guard.Assigned(this, actions, nameof(actions))) return;
+        map = actions.FindActionMap(mapName, throwIfNotFound: false);
+        if (map == null)
+        {
+            Debug.LogError($"[SessionInput] on '{name}': action map '{mapName}' not found in '{actions.name}'.", this);
+            enabled = false;
+            return;
+        }
+        finish = Require("Finish");
+        restart = Require("Restart");
+        fps30 = Require("Fps30");
+        fps144 = Require("Fps144");
+        fpsFree = Require("FpsUnlimited");
+        resetTrip = Require("ResetTrip");
+        teleport = Require("Teleport");
+        parkPose = Require("ParkPose");
+    }
+
+    InputAction Require(string actionName)
+    {
+        InputAction a = map.FindAction(actionName, throwIfNotFound: false);
+        if (a == null)
+        {
+            Debug.LogError($"[SessionInput] on '{name}': action '{actionName}' missing in map '{mapName}'.", this);
+            enabled = false;
+        }
+        return a;
+    }
+
+    void OnEnable()
+    {
+        if (map == null) return;
+        finish.performed += OnFinish;
+        restart.performed += OnRestart;
+        fps30.performed += On30;
+        fps144.performed += On144;
+        fpsFree.performed += OnFree;
+        resetTrip.performed += OnTrip;
+        teleport.performed += OnTeleport;
+        parkPose.performed += OnParkPose;
+        map.Enable();
+    }
+
+    void OnDisable()
+    {
+        if (map == null) return;
+        map.Disable();
+        finish.performed -= OnFinish;
+        restart.performed -= OnRestart;
+        fps30.performed -= On30;
+        fps144.performed -= On144;
+        fpsFree.performed -= OnFree;
+        resetTrip.performed -= OnTrip;
+        teleport.performed -= OnTeleport;
+        parkPose.performed -= OnParkPose;
+    }
+
+    void OnFinish(InputAction.CallbackContext _) => FinishPressed?.Invoke();
+    void OnRestart(InputAction.CallbackContext _) => RestartPressed?.Invoke();
+    void On30(InputAction.CallbackContext _) => FrameRateRequested?.Invoke(30);
+    void On144(InputAction.CallbackContext _) => FrameRateRequested?.Invoke(144);
+    void OnFree(InputAction.CallbackContext _) => FrameRateRequested?.Invoke(0);
+    void OnTrip(InputAction.CallbackContext _) => TripResetPressed?.Invoke();
+
+    void OnTeleport(InputAction.CallbackContext ctx)
+    {
+        // Bound to the digit keys 1..7: the control's name is the digit.
+        if (int.TryParse(ctx.control.name, out int digit) && digit >= 1)
+            TeleportRequested?.Invoke(digit - 1);
+    }
+
+    void OnParkPose(InputAction.CallbackContext ctx)
+    {
+        switch (ctx.control.name)
+        {
+            case "f5": ParkingPoseRequested?.Invoke(0); break;
+            case "f6": ParkingPoseRequested?.Invoke(1); break;
+            case "f7": ParkingPoseRequested?.Invoke(2); break;
+        }
+    }
+}

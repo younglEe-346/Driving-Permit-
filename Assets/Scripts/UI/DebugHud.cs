@@ -1,0 +1,59 @@
+using TMPro;
+using UnityEngine;
+
+/// <summary>
+/// Testing readouts: real FPS vs target, odometer, and a trip meter (F4 resets it) whose
+/// average speed = distance / time must match the speedometer when driving steadily.
+/// </summary>
+public class DebugHud : MonoBehaviour
+{
+    [SerializeField] CarState car;
+    [SerializeField] SessionInput session;
+    [SerializeField] TextMeshProUGUI label;
+    [SerializeField] float refreshSeconds = 0.25f;
+
+    float tripStartOdo;
+    float tripStartTime;
+    float refreshIn;
+    int frames;
+    float frameTime;
+
+    void Awake()
+    {
+        bool ok = Guard.Assigned(this, car, nameof(car))
+                & Guard.Assigned(this, session, nameof(session))
+                & Guard.Assigned(this, label, nameof(label));
+        if (!ok) enabled = false;
+    }
+
+    void OnEnable() => session.TripResetPressed += ResetTrip;
+    void OnDisable() { if (session != null) session.TripResetPressed -= ResetTrip; }
+    void Start() => ResetTrip();
+
+    void ResetTrip()
+    {
+        tripStartOdo = car.OdometerMetres;
+        tripStartTime = Time.time;
+    }
+
+    void Update()
+    {
+        frames++;
+        frameTime += Time.unscaledDeltaTime;
+        refreshIn -= Time.unscaledDeltaTime;
+        if (refreshIn > 0f) return;
+        refreshIn = refreshSeconds;
+
+        float fps = frameTime > 0f ? frames / frameTime : 0f;
+        frames = 0;
+        frameTime = 0f;
+
+        float tripMetres = car.OdometerMetres - tripStartOdo;
+        float tripSeconds = Time.time - tripStartTime;
+        float avgKmh = tripSeconds > 0.01f ? tripMetres / tripSeconds * 3.6f : 0f;
+        string target = Application.targetFrameRate > 0 ? Application.targetFrameRate.ToString() : "free";
+
+        label.text = $"FPS {fps:0} (target {target})   ODO {car.OdometerMetres:0} m\n" +
+                     $"TRIP [F4] {tripMetres:0.0} m / {tripSeconds:0.0} s = {avgKmh:0.0} km/h";
+    }
+}

@@ -1,0 +1,142 @@
+# Driving Permit (Project 14)
+
+A practice session for the driving permit. The learner drives through a small town with speed
+zones, stop signs, traffic lights, a zebra crossing with a pedestrian, a roundabout and a
+reverse-parking test. A virtual examiner notes minor and serious faults and gives a report
+(pass or fail) with a fault map.
+
+Unity 6.3 LTS (6000.3.28f1) · URP · Input System only · C# 9 · started 2026-11-09
+
+## How to play
+
+1. Open `Assets/Scenes/Town.unity` and press Play.
+2. You start on the Avenue, heading north, in a 50 km/h zone.
+3. Suggested route: zebra crossing, crossroad with traffic lights (straight on), roundabout
+   (take the first exit, east, with the right indicator), Rue East (30 km/h), turn right into
+   East Street, STOP before the Boulevard, turn right, cross the lights again (60 km/h), turn
+   left into the parking lot, reverse into the bay with the orange cones.
+4. When parked, stop and pull the handbrake (Space). The examiner judges the parking and the
+   report appears. You can also finish at any time with Enter. Press R to restart.
+
+## Controls (`Assets/Input/CarControls.inputactions`)
+
+Keyboard keys are physical positions, so W is Z on AZERTY and A is Q.
+
+| Action | Keyboard (QWERTY / AZERTY) | Gamepad | Wheel |
+|---|---|---|---|
+| Throttle | W / Z, Up | Right trigger | |
+| Brake, then reverse when stopped | S, Down | Left trigger | |
+| Steer | A-D / Q-D, Left-Right | Left stick X | Joystick stick X |
+| Handbrake (also "parking done") | Space | B / Circle | |
+| Horn | H | Left stick press | |
+| Lights | L | Y / Triangle | |
+| Indicator left / right (press again: off) | X / C | LB / RB | |
+| Finish exam / restart | Enter / R | Start / Select | |
+
+Testing keys ("Session" map): F1 = 30 fps, F2 = 144 fps, F3 = unlimited, F4 = reset trip meter,
+1 to 7 = teleport to test spots, F5 / F6 / F7 = parking poses A / B / C.
+
+| Key | Teleport spot |
+|---|---|
+| 1 | Start, Avenue, 50 zone |
+| 2 | 40 m before the traffic light (northbound) |
+| 3 | 40 m before the STOP (East Street, southbound) |
+| 4 | Rue East, 30 zone (eastbound, before the right turn) |
+| 5 | Parking lot aisle |
+| 6 | Before the roundabout |
+| 7 | Boulevard westbound, before the parking entrance |
+
+## Exam rules (thresholds)
+
+| Rule | Fault |
+|---|---|
+| SpeedLimit | Over limit + 2 km/h for more than 1 s: one Minor fault per episode (the episode ends when you are back under the limit). More than 20 km/h over: Serious. The limit holds from its sign to the next sign. |
+| StopSign | No full stop (under 0.5 km/h) in the 12 m before the line when the nose touches the line: Serious. |
+| RedLight | Crossing on red: Serious. Amber that started less than 2.5 s ago: allowed. Later amber: Minor. |
+| Indicator | Turning at a junction without the matching indicator (checked when the turn starts, 15 deg): Minor. Leaving the roundabout without the right indicator: Minor. Indicator still on 3 s after leaving a junction: Minor. |
+| Collision | Touch under 8 km/h: Minor. Impact at 8 km/h or more, or any pedestrian: Serious. One fault per object per 2 s. |
+| Pedestrian | Driving onto the zebra crossing while the pedestrian is on it: Serious. |
+| ParkingTest | Failed reverse parking (not fully inside, more than 10 deg off, drove in forwards, or a cone touched): Minor. |
+| Decision | FAIL with 1 Serious fault, or with 5 or more Minor faults. Otherwise PASS. |
+
+The report lists every fault with its time (mm:ss.s) and place (x, z). It also appears in the
+Console and is saved to `%USERPROFILE%/AppData/LocalLow/DefaultCompany/DrivingPermit/Reports/`
+(the path is printed on the report screen). The fault map shows a numbered dot for each fault.
+
+## Architecture
+
+```
+Input (CarControls) -> CarInput -> CarController -> 4 WheelColliders
+                                -> TurnSignals, Horn, Headlights
+Rigidbody + TurnSignals -> CarState (km/h, stopped, indicator, heading)
+
+Town triggers (RoadMarker: SpeedZone, StopApproach, StopLine, TrafficLightLine,
+TurnZone, ZebraCrossing, ParkingBay) -> RoadSensor (on the car) -> Entered / Exited events
+Car collisions -> CarCollisionReporter -> Hit events
+
+Checkers (one MonoBehaviour per rule) turn those events into calls on plain C# rules:
+  SpeedLimitChecker -> SpeedLimitRule (+ SpeedZoneTracker)
+  StopSignChecker   -> StopSignRule
+  RedLightChecker   -> RedLightRule      (TrafficLight runs a plain C# TrafficLightCycle)
+  IndicatorChecker  -> IndicatorRule
+  CollisionChecker  -> CollisionRule
+  PedestrianChecker -> PedestrianRule
+  ParkingChecker    -> ParkingJudge + ParkingTestRule
+
+Every rule implements IRule { Name; event FaultRaised; Check(in DrivingSnapshot) }.
+ExamRunner hosts the plain C# Examiner, calls Check on every rule each physics step and
+re-publishes FaultRecorded / Finished events -> HUD, FaultToast, ReportScreen, FaultMapView,
+ReportFileWriter. ExamFlow decides when the exam ends (Enter, or after the parking test).
+```
+
+The rules (`Assets/Scripts/Rules`, assembly `DrivingPermit.Rules`) are plain C# with no
+MonoBehaviour, so they can be tested without Play. Unity scripts live in the
+`DrivingPermit.Runtime` assembly. The editor tool `Driving Permit > Rebuild Town and Wire Scene`
+(`Assets/Editor/TownBuilder.cs`) builds the town and wires every Inspector reference.
+
+| Folder | Scripts (one job each) |
+|---|---|
+| Rules | Severity, TurnSignal, LightColor, ZoneKind, Fault, DrivingSnapshot, IRule, RuleBase, SpeedLimitRule, SpeedZoneTracker, StopSignRule, RedLightRule, IndicatorRule, CollisionRule, PedestrianRule, ParkingJudge, ParkingTestRule, TrafficLightCycle, ExamPolicy, ExamDecision, ExamReport, Examiner, ReportFormatter |
+| Core | Guard (fail loudly on missing references) |
+| Car | CarInput, CarController, WheelVisuals, CarState, TurnSignals, IndicatorBlinker, Horn, Headlights, RoadSensor, CarCollisionReporter |
+| World | RoadMarker, SpeedZone, StopApproach, StopLine, TrafficLight, TrafficLightView, TrafficLightLine, TurnZone, ZebraCrossing, Pedestrian, ParkingBay, Cone |
+| Exam | ExamRunner, SpeedLimitChecker, StopSignChecker, RedLightChecker, IndicatorChecker, CollisionChecker, PedestrianChecker, ParkingChecker, ExamFlow, ReportFileWriter |
+| UI | SpeedDisplay, SpeedLimitDisplay, CarStatusDisplay, FaultToast, ExamStatusDisplay, ReportScreen, FaultMapView, DebugHud |
+| DebugTools | SessionInput, FrameRateSwitcher, DebugTeleporter |
+| CameraRig | CameraFollow |
+| Editor | TownBuilder, TownSnapshots |
+
+## Testing points
+
+Automated: `Window > General > Test Runner`. EditMode has 37 tests (the rules, no Play needed).
+PlayMode has 16 tests (the real Town scene, real triggers). Last run: all 53 passed.
+
+| Testing point | Status | How it was checked |
+|---|---|---|
+| 55 km/h in a 50 zone for 3 s gives one speeding fault, not one per frame | ✅ | EditMode at 100 Hz, 30 fps and 144 fps steps. PlayMode in the Avenue 50 zone: exactly 1 fault. Manual: key 1, drive at about 55 km/h for 3 s. |
+| Rolling through a stop line at 3 km/h is a fault; a full stop before the line is not | ✅ | EditMode and PlayMode (East Street STOP): 3 km/h gives 1 Serious fault, a full stop gives 0. Manual: key 3. |
+| Entering on amber close to the line is allowed; entering on red is a serious fault | ✅ | EditMode and PlayMode (crossroad): fresh amber gives 0 faults, red gives 1 Serious. Manual: key 2. |
+| Turning without an indicator is a fault, and so is an indicator left on after the turn | ✅ | EditMode (6 cases). PlayMode right turn at the NE corner: no indicator gives 1, indicator then off gives 0, indicator left on gives 1. Manual: key 4. |
+| The parking test passes and fails correctly on 3 hand-placed car positions | ✅ | EditMode (6 cases). PlayMode poses A (3 deg, centred): PASS. B (15 deg): FAIL. C (2.5 m out): FAIL. Manual: F5 / F6 / F7, then Space. |
+| The car does not slide sideways at low speed, and the km/h shown match distance over time | ✅ | PlayMode with a virtual keyboard: distance matched speed x time within 5 %. Full-lock turn at 20 km/h: at most 1.0 m/s sideways. Manual: F4 trip meter. |
+| The report lists every fault with its time and place; the decision follows the thresholds | ✅ | EditMode: report text contains time and place. 1 Serious fails, 4 Minor pass, 5 Minor fail. PlayMode: Finish shows the report panel. |
+| Frame-rate proof (30 and 144 fps) | ✅ | All movement in FixedUpdate or uses Time.deltaTime. The traffic-light cycle is tested at 30 and 144 fps. Manual: F1 / F2. |
+
+## Known limitations
+
+- Speed is |velocity| x 3.6. "Stopped" means under 0.5 km/h, because a physics car never reads exactly 0.
+- The indicator rule checks every junction zone. Driving straight through one with an indicator
+  on (for example, signalling early for the next turn) gives "indicator left on" 3 s after the zone.
+- The roundabout only checks the right indicator on exit. Entry signalling is not marked.
+- There is no AI traffic. The traffic lights only control the player.
+- Steering-wheel pedals are not bound (only the wheel axis), because pedal axes differ by brand.
+- In the Editor, turn off "VSync" in the Game view, or F1 / F2 cannot change the frame rate.
+- Leftovers from the URP template (SampleScene, TutorialInfo, InputSystem_Actions) are unused.
+
+## Hand-in checklist
+
+- Project folders: Assets, Packages, ProjectSettings
+- This README (controls, how to play, known limitations, testing points)
+- A short demo video (still to record: follow the testing guide)
+- Screenshots of the town: `Screenshots/` (made with `Driving Permit > Capture Town Screenshots`)
+- Backups of the original work: `Backups/2026-11-12-before-refactor/`

@@ -1,0 +1,25 @@
+# Normalise text files; Unity writes LF
+* text=auto
+
+# Unity YAML assets
+*.unity text eol=lf
+*.prefab text eol=lf
+*.asset text eol=lf
+*.mat text eol=lf
+*.meta text eol=lf
+*.controller text eol=lf
+*.anim text eol=lf
+*.inputactions text eol=lf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.fbx binary
+*.ttf binary
+*.otf binary
+*.pdf binary
+*.exr binary
+*.psd binary

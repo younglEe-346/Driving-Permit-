@@ -1,0 +1,367 @@
+using System.Collections;
+using System.Linq;
+using DrivingPermit.Rules;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+namespace DrivingPermit.Tests
+{
+    /// <summary>
+    /// End-to-end tests in the real Town scene: the car is moved through the real triggers
+    /// and the real Examiner must record exactly the expected faults.
+    /// Any Debug.LogError (e.g. a missing Inspector reference) fails the test.
+    /// </summary>
+    public class TownPlayModeTests
+    {
+        ExamRunner runner;
+        CarState car;
+        Rigidbody body;
+        CarController controller;
+        DebugTeleporter teleporter;
+        ParkingChecker parking;
+
+        [UnitySetUp]
+        public IEnumerator LoadTown()
+        {
+            Time.timeScale = 1f;
+            SceneManager.LoadScene("Town");
+            yield return null;
+            yield return null;
+            runner = Object.FindFirstObjectByType<ExamRunner>();
+            car = Object.FindFirstObjectByType<CarState>();
+            controller = Object.FindFirstObjectByType<CarController>();
+            teleporter = Object.FindFirstObjectByType<DebugTeleporter>();
+            parking = Object.FindFirstObjectByType<ParkingChecker>();
+            Assert.IsNotNull(runner, "ExamRunner");
+            Assert.IsNotNull(car, "CarState");
+            Assert.IsNotNull(controller, "CarController");
+            Assert.IsNotNull(teleporter, "DebugTeleporter");
+            Assert.IsNotNull(parking, "ParkingChecker");
+            body = car.GetComponent<Rigidbody>();
+            yield return Simulate(1f);
+        }
+
+        [TearDown]
+        public void Restore() => Time.timeScale = 1f;
+
+        // ---------------------------------------------------------------- helpers
+
+        static IEnumerator Simulate(float seconds)
+        {
+            for (float t = 0f; t < seconds; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+        }
+
+        /// <summary>Take the wheel away from the player: no torque, no brake, scripted velocity.</summary>
+        void Autopilot()
+        {
+            controller.enabled = false;
+            foreach (WheelCollider w in car.GetComponentsInChildren<WheelCollider>())
+            {
+                w.motorTorque = 0f;
+                w.brakeTorque = 0f;
+                w.steerAngle = 0f;
+            }
+        }
+
+        IEnumerator Place(Vector3 pos, float yaw)
+        {
+            Autopilot();
+            var rot = Quaternion.Euler(0f, yaw, 0f);
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+            body.position = pos;
+            body.rotation = rot;
+            body.transform.SetPositionAndRotation(pos, rot);
+            yield return Simulate(0.5f);
+        }
+
+        void Hold(float kmh)
+        {
+            Vector3 v = car.Forward * (kmh / 3.6f);
+            v.y = body.linearVelocity.y;
+            body.linearVelocity = v;
+            body.angularVelocity = Vector3.zero;
+        }
+
+        IEnumerator Drive(float kmh, float seconds)
+        {
+            for (float t = 0f; t < seconds; t += Time.fixedDeltaTime)
+            {
+                Hold(kmh);
+                yield return new WaitForFixedUpdate();
+            }
+        }
+
+        int Count(string rule) => runner.Faults.Count(f => f.Rule == rule);
+        Fault First(string rule) => runner.Faults.First(f => f.Rule == rule);
+
+        TrafficLight NorthboundLight()
+        {
+            return Object.FindObjectsByType<TrafficLightLine>(FindObjectsSortMode.None)
+                         .First(l => Vector3.Dot(l.transform.forward, Vector3.forward) > 0.9f).Light;
+        }
+
+        // ---------------------------------------------------------------- tests
+
+        [UnityTest]
+        public IEnumerator Scene_loads_wired_and_car_rests_on_its_wheels()
+        {
+            yield return Simulate(2f);
+            Assert.Less(car.SpeedKmh, 1f, "car should rest");
+            Assert.That(car.Position.y, Is.InRange(0.2f, 1.2f), "car height");
+            Assert.AreEqual(0, runner.Faults.Count, "no fault at rest");
+        }
+
+        [UnityTest]
+        public IEnumerator Keyboard_drives_the_car_and_kmh_match_distance_over_time()
+        {
+            // Headless runs have no window focus: let the virtual keyboard through anyway.
+            InputSettings previous = InputSystem.settings;
+            var settings = ScriptableObject.CreateInstance<InputSettings>();
+            settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.settings = settings;
+
+            var kb = InputSystem.AddDevice<Keyboard>();
+            try
+            {
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.W));
+                yield return null;
+                Debug.Log($"[Test] virtual keyboard W pressed: {kb.wKey.isPressed}");
+                yield return Simulate(2f);
+                Assert.Greater(car.ForwardSpeedKmh, 8f, "W should accelerate");
+
+                // km/h shown vs distance over time, while still accelerating.
+                Vector3 start = car.Position;
+                float integrated = 0f;
+                float seconds = 0f;
+                for (; seconds < 2f; seconds += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    integrated += car.SpeedKmh / 3.6f * Time.fixedDeltaTime;
+                }
+                float travelled = Vector3.Distance(start, car.Position);
+                Assert.AreEqual(travelled, integrated, travelled * 0.05f + 0.3f, "km/h must match distance / time");
+
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.S));
+                yield return Simulate(4f);
+                Assert.Less(car.ForwardSpeedKmh, 3f, "S should brake (then reverse)");
+
+                // Low-speed full-lock turn in the empty parking lot: no sideways sliding.
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+                yield return Place(new Vector3(-80f, 0.7f, -22f), 90f);
+                controller.enabled = true;
+                float maxLateral = 0f;
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.W, Key.A));
+                for (float t = 0f; t < 2.5f; t += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    Vector3 right = body.rotation * Vector3.right;
+                    maxLateral = Mathf.Max(maxLateral, Mathf.Abs(Vector3.Dot(body.linearVelocity, right)));
+                }
+                Debug.Log($"[Test] low-speed turn: {car.SpeedKmh:0.0} km/h, max sideways {maxLateral:0.00} m/s");
+                Assert.Less(maxLateral, 1.5f, "car slides sideways at low speed");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null)
+                {
+                    InputSystem.settings = previous;
+                    Object.Destroy(settings);
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Speeding_55_in_50_for_3s_gives_exactly_one_fault()
+        {
+            yield return Place(new Vector3(2f, 0.7f, -140f), 0f);
+            yield return Drive(55f, 3.2f);
+            Assert.AreEqual(1, Count(SpeedLimitRule.RuleName));
+            Assert.AreEqual(Severity.Minor, First(SpeedLimitRule.RuleName).Severity);
+        }
+
+        [UnityTest]
+        public IEnumerator Rolling_through_stop_at_3_kmh_is_a_serious_fault()
+        {
+            Time.timeScale = 5f;
+            yield return Place(new Vector3(158f, 0.7f, 20f), 180f);
+            while (car.Position.z > 1f) { Hold(3f); yield return new WaitForFixedUpdate(); }
+            Assert.AreEqual(1, Count(StopSignRule.RuleName));
+            Assert.AreEqual(Severity.Serious, First(StopSignRule.RuleName).Severity);
+        }
+
+        [UnityTest]
+        public IEnumerator Full_stop_before_the_line_is_not_a_fault()
+        {
+            Time.timeScale = 5f;
+            yield return Place(new Vector3(158f, 0.7f, 22f), 180f);
+            while (car.Position.z > 8f) { Hold(10f); yield return new WaitForFixedUpdate(); }
+            yield return Drive(0f, 1f);
+            Assert.IsTrue(car.IsStopped);
+            while (car.Position.z > 0f) { Hold(10f); yield return new WaitForFixedUpdate(); }
+            Assert.AreEqual(0, Count(StopSignRule.RuleName));
+        }
+
+        [UnityTest]
+        public IEnumerator Entering_on_red_is_a_serious_fault()
+        {
+            Time.timeScale = 5f;
+            yield return Place(new Vector3(2f, 0.7f, -25f), 0f);
+            TrafficLight light = NorthboundLight();
+            float guard = 0f;
+            while (!(light.Color == LightColor.Red && light.TimeInColor < 3f) && guard < 60f)
+            {
+                guard += Time.fixedDeltaTime;
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.AreEqual(LightColor.Red, light.Color);
+            while (car.Position.z < 2f) { Hold(30f); yield return new WaitForFixedUpdate(); }
+            Assert.AreEqual(1, Count(RedLightRule.RuleName));
+            Assert.AreEqual(Severity.Serious, First(RedLightRule.RuleName).Severity);
+        }
+
+        [UnityTest]
+        public IEnumerator Entering_on_fresh_amber_close_to_the_line_is_allowed()
+        {
+            Time.timeScale = 5f;
+            yield return Place(new Vector3(2f, 0.7f, -11f), 0f);
+            TrafficLight light = NorthboundLight();
+            float guard = 0f;
+            while (light.Color != LightColor.Green && guard < 60f) { guard += Time.fixedDeltaTime; yield return new WaitForFixedUpdate(); }
+            while (light.Color != LightColor.Amber && guard < 60f) { guard += Time.fixedDeltaTime; yield return new WaitForFixedUpdate(); }
+            Assert.AreEqual(LightColor.Amber, light.Color);
+            while (car.Position.z < 2f) { Hold(40f); yield return new WaitForFixedUpdate(); }
+            Assert.AreEqual(0, Count(RedLightRule.RuleName));
+        }
+
+        [UnityTest]
+        public IEnumerator Parking_pose_A_passes()
+        {
+            teleporter.PlaceParkingPose(0);
+            yield return Simulate(1f);
+            Assert.IsTrue(parking.IsInBayArea);
+            ParkingResult r = parking.JudgeNow();
+            Assert.IsTrue(r.Passed, r.Summary);
+        }
+
+        [UnityTest]
+        public IEnumerator Parking_pose_B_15_degrees_fails()
+        {
+            teleporter.PlaceParkingPose(1);
+            yield return Simulate(1f);
+            ParkingResult r = parking.JudgeNow();
+            Assert.IsFalse(r.Passed, r.Summary);
+            Assert.IsFalse(r.Straight);
+            Assert.AreEqual(1, Count(ParkingTestRule.RuleName));
+        }
+
+        [UnityTest]
+        public IEnumerator Parking_pose_C_half_out_fails()
+        {
+            teleporter.PlaceParkingPose(2);
+            yield return Simulate(1f);
+            ParkingResult r = parking.JudgeNow();
+            Assert.IsFalse(r.Passed, r.Summary);
+            Assert.IsFalse(r.Inside);
+        }
+
+        [UnityTest]
+        public IEnumerator Hitting_a_parked_car_is_one_serious_collision()
+        {
+            yield return Place(new Vector3(-86f, 0.7f, -29f), 180f);
+            yield return Drive(20f, 2.5f);
+            Assert.AreEqual(1, Count(CollisionRule.RuleName));
+            Assert.AreEqual(Severity.Serious, First(CollisionRule.RuleName).Severity);
+        }
+
+        [UnityTest]
+        public IEnumerator Driving_onto_occupied_zebra_crossing_is_serious()
+        {
+            Time.timeScale = 5f;
+            yield return Place(new Vector3(2f, 0.7f, -72f), 0f);
+            ZebraCrossing crossing = Object.FindFirstObjectByType<ZebraCrossing>();
+            float guard = 0f;
+            while (!crossing.IsOccupied && guard < 40f) { guard += Time.fixedDeltaTime; yield return new WaitForFixedUpdate(); }
+            Assert.IsTrue(crossing.IsOccupied);
+            yield return Drive(20f, 2.5f);
+            Assert.GreaterOrEqual(Count(PedestrianRule.RuleName), 1);
+            Assert.AreEqual(Severity.Serious, First(PedestrianRule.RuleName).Severity);
+        }
+
+        /// <summary>
+        /// Rue East eastbound, right turn at the north-east corner into East Street southbound.
+        /// <paramref name="indicator"/> is shown before the turn; it is switched off
+        /// <paramref name="offAfterSeconds"/> after leaving the corner (negative = never).
+        /// </summary>
+        IEnumerator RightTurnAtCorner(TurnSignal indicator, float offAfterSeconds)
+        {
+            Time.timeScale = 4f;
+            TurnSignals signals = car.GetComponent<TurnSignals>();
+            yield return Place(new Vector3(125f, 0.7f, 108f), 90f);
+            signals.Set(indicator);
+
+            const float kmh = 20f;
+            while (car.Position.x < 152f) { Hold(kmh); yield return new WaitForFixedUpdate(); }
+
+            float w = kmh / 3.6f / 6f; // 6 m radius
+            while (Mathf.DeltaAngle(car.HeadingDeg, 180f) > 1f)
+            {
+                body.linearVelocity = car.Forward * (kmh / 3.6f);
+                body.angularVelocity = new Vector3(0f, w, 0f);
+                yield return new WaitForFixedUpdate();
+            }
+            body.rotation = Quaternion.Euler(0f, 180f, 0f);
+
+            while (car.Position.z > 92f) { Hold(kmh); yield return new WaitForFixedUpdate(); } // out of the corner zone
+            for (float t = 0f; t < 5f; t += Time.fixedDeltaTime)
+            {
+                if (offAfterSeconds >= 0f && t >= offAfterSeconds) signals.Set(TurnSignal.Off);
+                Hold(kmh);
+                yield return new WaitForFixedUpdate();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Turning_without_indicator_is_a_fault()
+        {
+            yield return RightTurnAtCorner(TurnSignal.Off, -1f);
+            Assert.AreEqual(1, Count(IndicatorRule.RuleName));
+            StringAssert.Contains("without indicating", First(IndicatorRule.RuleName).Description);
+        }
+
+        [UnityTest]
+        public IEnumerator Turning_with_indicator_then_cancelling_is_fine()
+        {
+            yield return RightTurnAtCorner(TurnSignal.Right, 1f);
+            Assert.AreEqual(0, Count(IndicatorRule.RuleName));
+        }
+
+        [UnityTest]
+        public IEnumerator Indicator_left_on_after_the_turn_is_a_fault()
+        {
+            yield return RightTurnAtCorner(TurnSignal.Right, -1f);
+            Assert.AreEqual(1, Count(IndicatorRule.RuleName));
+            StringAssert.Contains("left on", First(IndicatorRule.RuleName).Description);
+        }
+
+        [UnityTest]
+        public IEnumerator Finishing_shows_report_and_decides_by_thresholds()
+        {
+            yield return Place(new Vector3(2f, 0.7f, -140f), 0f);
+            yield return Drive(55f, 3.2f);           // one minor fault
+            runner.Finish();
+            yield return null;
+            Assert.IsTrue(runner.IsFinished);
+            Assert.IsTrue(runner.Report.Decision.Passed, runner.Report.Decision.Reason);
+            Assert.AreEqual(1, runner.Report.Faults.Count);
+            Assert.IsTrue(GameObject.Find("Report panel") != null, "report panel should be visible");
+            Time.timeScale = 1f;
+        }
+    }
+}
