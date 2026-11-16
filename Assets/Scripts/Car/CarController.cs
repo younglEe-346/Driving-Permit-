@@ -43,6 +43,15 @@ public class CarController : MonoBehaviour
     Rigidbody rb;
     float steerAngle;
 
+    /// <summary>True while the foot brake slows the car (brake lamps). The handbrake does not count.</summary>
+    public bool IsBraking { get; private set; }
+
+    /// <summary>True while the car is in reverse: driving backwards or rolling backwards (reverse lamps).</summary>
+    public bool IsReversing { get; private set; }
+
+    /// <summary>How hard the engine pushes, 0..1 (engine sound).</summary>
+    public float EngineLoad { get; private set; }
+
     void Awake()
     {
         rb = GetComponent<Rigidbody>();
@@ -81,17 +90,28 @@ public class CarController : MonoBehaviour
 
         float drive = 0f;
         float brake = 0f;
+        bool footBrake = false;
 
         if (pedal > Deadzone && forwardKmh > directionSwitchKmh)
+        {
             brake = brakeTorque * pedal;                       // moving forward: brake
+            footBrake = true;
+        }
         else if (gas > Deadzone && forwardKmh < -directionSwitchKmh)
+        {
             brake = brakeTorque * gas;                         // rolling backward: throttle brakes first
+            footBrake = true;
+        }
         else if (gas > Deadzone)
             drive = motorTorque * gas;                         // forward
         else if (pedal > Deadzone)
             drive = -reverseTorque * pedal;                    // stopped: reverse
         else
             brake = idleBrakeTorque;                           // no input: engine braking / hold
+
+        IsBraking = footBrake;
+        IsReversing = drive < 0f || (forwardKmh < -directionSwitchKmh && gas <= Deadzone);
+        EngineLoad = drive > 0f ? drive / motorTorque : drive < 0f ? -drive / reverseTorque : 0f;
 
         wheelRL.motorTorque = drive;
         wheelRR.motorTorque = drive;
