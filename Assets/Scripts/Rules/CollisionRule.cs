@@ -24,6 +24,8 @@ namespace DrivingPermit.Rules
 
         public void Collided(object other, string otherName, float impactKmh, bool alwaysSerious, in DrivingSnapshot car)
         {
+            // A pedestrian who walks into a car that is standing still is not the driver's fault.
+            if (alwaysSerious && car.IsStopped) return;
             if (lastHit.TryGetValue(other, out float t) && car.Time - t < cooldownSeconds) return;
             lastHit[other] = car.Time;
 

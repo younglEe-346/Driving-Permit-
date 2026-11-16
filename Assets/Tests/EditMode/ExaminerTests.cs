@@ -92,5 +92,15 @@ namespace DrivingPermit.Tests
             Assert.AreEqual(Severity.Minor, faults[0].Severity);
             Assert.AreEqual(Severity.Serious, faults[1].Severity);
         }
+
+        [Test]
+        public void Pedestrian_walking_into_a_stopped_car_is_not_a_fault()
+        {
+            var rule = new CollisionRule(8f, 2f);
+            var faults = new List<Fault>();
+            rule.FaultRaised += faults.Add;
+            rule.Collided(new object(), "Civilian", 0.2f, true, Snap.At(1f, 0.2f));
+            Assert.AreEqual(0, faults.Count);
+        }
     }
 }

@@ -42,8 +42,14 @@ namespace DrivingPermit.Tests
             Assert.IsNotNull(teleporter, "DebugTeleporter");
             Assert.IsNotNull(parking, "ParkingChecker");
             body = car.GetComponent<Rigidbody>();
+            // Wandering civilians would make the exam tests random: count them, then remove them.
+            var spawner = Object.FindFirstObjectByType<CivilianSpawner>();
+            spawnedCivilians = spawner != null ? spawner.Spawned : -1;
+            foreach (Civilian c in Object.FindObjectsByType<Civilian>(FindObjectsSortMode.None)) Object.Destroy(c.gameObject);
             yield return Simulate(1f);
         }
+
+        int spawnedCivilians;
 
         [TearDown]
         public void Restore() => Time.timeScale = 1f;
@@ -106,6 +112,33 @@ namespace DrivingPermit.Tests
         }
 
         // ---------------------------------------------------------------- tests
+
+        [UnityTest]
+        public IEnumerator Civilians_spawn_on_the_pavement_navmesh()
+        {
+            Assert.Greater(spawnedCivilians, 10, "civilians spawned");
+            yield break;
+        }
+
+        [UnityTest]
+        public IEnumerator Skipping_to_night_turns_the_street_lights_on()
+        {
+            var cycle = Object.FindFirstObjectByType<DayNightCycle>();
+            var lights = Object.FindFirstObjectByType<NightLights>();
+            Assert.IsNotNull(cycle, "DayNightCycle");
+            Assert.IsNotNull(lights, "NightLights");
+            Assert.IsFalse(cycle.IsNight, "starts by day");
+            Assert.IsFalse(lights.LightsOn, "lamps off by day");
+            cycle.Skip(11f); // 11:00 -> 22:00
+            yield return null;
+            yield return null;
+            Assert.IsTrue(cycle.IsNight, "22:00 is night");
+            Assert.IsTrue(lights.LightsOn, "lamps on at night");
+            cycle.Skip(10f); // -> 08:00
+            yield return null;
+            yield return null;
+            Assert.IsFalse(lights.LightsOn, "lamps off again in the morning");
+        }
 
         [UnityTest]
         public IEnumerator Scene_loads_wired_and_car_rests_on_its_wheels()
@@ -285,7 +318,7 @@ namespace DrivingPermit.Tests
         {
             Time.timeScale = 5f;
             yield return Place(new Vector3(2f, 0.7f, -72f), 0f);
-            ZebraCrossing crossing = Object.FindFirstObjectByType<ZebraCrossing>();
+            ZebraCrossing crossing = ZebraCrossing.All.OrderBy(z => Vector3.Distance(z.Center, car.Position)).First(); // Avenue crossing ahead
             float guard = 0f;
             while (!crossing.IsOccupied && guard < 40f) { guard += Time.fixedDeltaTime; yield return new WaitForFixedUpdate(); }
             Assert.IsTrue(crossing.IsOccupied);

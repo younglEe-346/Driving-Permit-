@@ -10,6 +10,10 @@ public class DebugHud : MonoBehaviour
     [SerializeField] CarState car;
     [SerializeField] SessionInput session;
     [SerializeField] TextMeshProUGUI label;
+    [Tooltip("Optional: shows the time of day.")]
+    [SerializeField] DayNightCycle dayNight;
+    [Tooltip("Optional: shows HIGH / LOW graphics.")]
+    [SerializeField] GraphicsToggle graphics;
     [SerializeField] float refreshSeconds = 0.25f;
 
     float tripStartOdo;
@@ -55,5 +59,11 @@ public class DebugHud : MonoBehaviour
 
         label.text = $"FPS {fps:0} (target {target})   ODO {car.OdometerMetres:0} m\n" +
                      $"TRIP [F4] {tripMetres:0.0} m / {tripSeconds:0.0} s = {avgKmh:0.0} km/h";
+        if (dayNight != null)
+        {
+            int h = (int)dayNight.Hours, m = (int)((dayNight.Hours - h) * 60f);
+            label.text += $"\nTIME [F8] {h:00}:{m:00} {(dayNight.IsNight ? "NIGHT" : "DAY")}";
+        }
+        if (graphics != null) label.text += $"   GFX [F9] {(graphics.IsHigh ? "HIGH" : "LOW")}";
     }
 }

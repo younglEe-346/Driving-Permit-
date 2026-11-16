@@ -12,7 +12,7 @@ public class SessionInput : MonoBehaviour
     [SerializeField] string mapName = "Session";
 
     InputActionMap map;
-    InputAction finish, restart, fps30, fps144, fpsFree, resetTrip, teleport, parkPose;
+    InputAction timeSkip, graphics, finish, restart, fps30, fps144, fpsFree, resetTrip, teleport, parkPose;
 
     public event Action FinishPressed;
     public event Action RestartPressed;
@@ -23,6 +23,10 @@ public class SessionInput : MonoBehaviour
     public event Action<int> TeleportRequested;
     /// <summary>0, 1, 2 = parking poses A, B, C (keys F5, F6, F7).</summary>
     public event Action<int> ParkingPoseRequested;
+    /// <summary>F8: jump the time of day forward (day/night testing).</summary>
+    public event Action TimeSkipPressed;
+    /// <summary>F9: switch between high and low graphics (bloom, shadows, civilians' animation).</summary>
+    public event Action GraphicsTogglePressed;
 
     void Awake()
     {
@@ -42,6 +46,8 @@ public class SessionInput : MonoBehaviour
         resetTrip = Require("ResetTrip");
         teleport = Require("Teleport");
         parkPose = Require("ParkPose");
+        timeSkip = Require("TimeSkip");
+        graphics = Require("Graphics");
     }
 
     InputAction Require(string actionName)
@@ -66,6 +72,8 @@ public class SessionInput : MonoBehaviour
         resetTrip.performed += OnTrip;
         teleport.performed += OnTeleport;
         parkPose.performed += OnParkPose;
+        timeSkip.performed += OnTimeSkip;
+        graphics.performed += OnGraphics;
         map.Enable();
     }
 
@@ -81,6 +89,8 @@ public class SessionInput : MonoBehaviour
         resetTrip.performed -= OnTrip;
         teleport.performed -= OnTeleport;
         parkPose.performed -= OnParkPose;
+        timeSkip.performed -= OnTimeSkip;
+        graphics.performed -= OnGraphics;
     }
 
     void OnFinish(InputAction.CallbackContext _) => FinishPressed?.Invoke();
@@ -89,10 +99,12 @@ public class SessionInput : MonoBehaviour
     void On144(InputAction.CallbackContext _) => FrameRateRequested?.Invoke(144);
     void OnFree(InputAction.CallbackContext _) => FrameRateRequested?.Invoke(0);
     void OnTrip(InputAction.CallbackContext _) => TripResetPressed?.Invoke();
+    void OnTimeSkip(InputAction.CallbackContext _) => TimeSkipPressed?.Invoke();
+    void OnGraphics(InputAction.CallbackContext _) => GraphicsTogglePressed?.Invoke();
 
     void OnTeleport(InputAction.CallbackContext ctx)
     {
-        // Bound to the digit keys 1..7: the control's name is the digit.
+        // Bound to the digit keys 1..9: the control's name is the digit.
         if (int.TryParse(ctx.control.name, out int digit) && digit >= 1)
             TeleportRequested?.Invoke(digit - 1);
     }

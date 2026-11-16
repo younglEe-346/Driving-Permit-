@@ -34,7 +34,8 @@ Keyboard keys are physical positions, so W is Z on AZERTY and A is Q.
 | Finish exam / restart | Enter / R | Start / Select | |
 
 Testing keys ("Session" map): F1 = 30 fps, F2 = 144 fps, F3 = unlimited, F4 = reset trip meter,
-1 to 7 = teleport to test spots, F5 / F6 / F7 = parking poses A / B / C.
+1 to 9 = teleport to test spots, F5 / F6 / F7 = parking poses A / B / C,
+F8 = time of day +3 h (go to night), F9 = graphics HIGH / LOW (post-processing, soft shadows, fog).
 
 | Key | Teleport spot |
 |---|---|
@@ -45,6 +46,8 @@ Testing keys ("Session" map): F1 = 30 fps, F2 = 144 fps, F3 = unlimited, F4 = re
 | 5 | Parking lot aisle |
 | 6 | Before the roundabout |
 | 7 | Boulevard westbound, before the parking entrance |
+| 8 | South Road eastbound (new district) |
+| 9 | Market Street northbound, 30 zone (new district) |
 
 ## Exam rules (thresholds)
 
@@ -108,8 +111,9 @@ MonoBehaviour, so they can be tested without Play. Unity scripts live in the
 
 ## Testing points
 
-Automated: `Window > General > Test Runner`. EditMode has 37 tests (the rules, no Play needed).
-PlayMode has 16 tests (the real Town scene, real triggers). Last run: all 53 passed.
+Automated: `Window > General > Test Runner`. EditMode has 50 tests (the rules, no Play needed).
+PlayMode has 18 tests (the real Town scene, real triggers). Last run: all 68 passed.
+PlayMode removes the wandering civilians after counting them, so exam tests stay repeatable.
 
 | Testing point | Status | How it was checked |
 |---|---|---|
@@ -122,13 +126,38 @@ PlayMode has 16 tests (the real Town scene, real triggers). Last run: all 53 pas
 | The report lists every fault with its time and place; the decision follows the thresholds | ✅ | EditMode: report text contains time and place. 1 Serious fails, 4 Minor pass, 5 Minor fail. PlayMode: Finish shows the report panel. |
 | Frame-rate proof (30 and 144 fps) | ✅ | All movement in FixedUpdate or uses Time.deltaTime. The traffic-light cycle is tested at 30 and 144 fps. Manual: F1 / F2. |
 
+## Phase 2 (branch `phase2-test`)
+
+| Feature | What it is | Cost on a weak PC |
+|---|---|---|
+| Low-poly car | Blender model (1,792 tris), one 64 px palette texture, real wheels, lamp lenses (`Art/Car`, `Tools/blender_build_car.py`) | 1 material, 1 texture |
+| Car audio | Engine idle + load loops, pitch from a pretend gearbox (`EngineSoundModel`), tyre squeal from slip and hard braking | 3 AudioSources, ADPCM mono |
+| Car lights | Headlights (L), tail lights with headlights, brake lights, reverse lights (`TailLights`) | material swap only on change |
+| Bigger town | South Road, Market Street (30, school zone), Mill Street (40), East/West Streets extended, 8 new STOPs, 2 new zebras, 7 new turn zones | static, batched |
+| Buildings | Generated meshes with real window bays, shop fronts, doors, floor bands, parapets, rooftop units; one 256x128 facade atlas | 4 materials total |
+| Day / night | `DayClock` (pure C#) + `DayNightCycle`: 24 real minutes per day, sun/moon, sky, ambient, fog. F8 skips 3 h | 1 directional light |
+| Street lamps | 56 lamps; emissive heads and additive "light pool" quads at night (`NightLights`); some windows light up | 0 real-time lights |
+| Post-processing | Bloom (quarter res), Neutral tonemapping, light colour grade, vignette (`Assets/Generated/TownPostFX.asset`); F9 turns it off | F9 = LOW |
+| Civilians | 28 low-poly people (168 tris, 4 looks) on a baked NavMesh of the pavements; they wander, sometimes cross at zebras, wait at the kerb when the car comes | think 4x/s, no animation off-screen |
+
+Exam rules for civilians: hitting one is a Serious collision fault; a civilian walking into a
+stopped car is not a fault; a civilian on a zebra makes it "occupied" like the scripted pedestrian.
+
+Rebuild everything with `Driving Permit > Rebuild Town` (also re-bakes the NavMesh).
+New code: `Rules/DayClock`, `Rules/EngineSoundModel`, `Car/CarAudio`, `Car/TailLights`,
+`World/DayNightCycle`, `World/NightLights`, `Civilians/*`, `DebugTools/GraphicsToggle`, `Editor/TownArt`, `Editor/CarModelSetup`.
+
 ## Known limitations
 
 - Speed is |velocity| x 3.6. "Stopped" means under 0.5 km/h, because a physics car never reads exactly 0.
 - The indicator rule checks every junction zone. Driving straight through one with an indicator
   on (for example, signalling early for the next turn) gives "indicator left on" 3 s after the zone.
 - The roundabout only checks the right indicator on exit. Entry signalling is not marked.
-- There is no AI traffic. The traffic lights only control the player.
+- There is no AI traffic. The traffic lights only control the player and civilians (civilians
+  cross only at zebras, not at the traffic lights).
+- Civilians use NavMesh obstacle avoidance at low quality: in a crowd two can briefly overlap.
+- Building windows are textures, not geometry; the night glow is the same on every lit window.
+- After moving roads or pavements by hand, run Rebuild Town again or civilians walk on the old NavMesh.
 - Steering-wheel pedals are not bound (only the wheel axis), because pedal axes differ by brand.
 - In the Editor, turn off "VSync" in the Game view, or F1 / F2 cannot change the frame rate.
 - Leftovers from the URP template (SampleScene, TutorialInfo, InputSystem_Actions) are unused.

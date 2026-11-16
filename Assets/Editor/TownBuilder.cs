@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using DrivingPermit.Rules;
 using TMPro;
+using Unity.AI.Navigation;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
@@ -26,6 +28,9 @@ public static class TownBuilder
     const string SessionRootName = "Session (generated)";
     const string HudRootName = "HUD (generated)";
     const string CarExtrasName = "Car Extras (generated)";
+    const string WorldRootName = "World (generated)";
+    const string CarModelPath = "Assets/Models/Car/LowPolyCar.prefab";
+    const string AudioFolder = "Assets/Audio/";
 
     const float RoadWidth = 8f;
     const float LaneOffset = 2f;
@@ -72,6 +77,7 @@ public static class TownBuilder
         zonesLayer = EnsureLayer("Zones");
         wheelsLayer = EnsureLayer("CarWheels");
         IgnoreLayerCollision(wheelsLayer, zonesLayer);
+        TownArt.MakeTextures();
         CreateMaterials();
 
         var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
@@ -79,7 +85,9 @@ public static class TownBuilder
         DestroyRoot(TownRootName);
         DestroyRoot(ExamRootName);
         DestroyRoot(SessionRootName);
+        DestroyRoot(WorldRootName);
         DestroyRoot("ground");
+        ZebraWalkways.Clear();
 
         town = new GameObject(TownRootName).transform;
 
@@ -93,6 +101,8 @@ public static class TownBuilder
         BuildTurnZones();
         ParkingBay bay = BuildParkingLot();
         BuildBuildings();
+        GameObject lightPools = BuildStreetLamps();
+        NavMeshSurface navMesh = BakeWalkways();
 
         var actions = AssetDatabase.LoadAssetAtPath<InputActionAsset>(ActionsPath);
         Require(actions, ActionsPath);
@@ -100,7 +110,9 @@ public static class TownBuilder
         CarRig car = SetupCar(actions);
         SetupCamera(car);
         ExamRig exam = SetupExam(car, bay, actions, out SessionInput session);
-        SetupHud(car, exam, session);
+        WorldRig world = SetupWorld(car, session, lightPools);
+        SetupHud(car, exam, session, world);
+        Debug.Log($"[TownBuilder] NavMesh baked: {navMesh.navMeshData.name}.");
 
         EditorSceneManager.MarkSceneDirty(scene);
         if (!EditorSceneManager.SaveScene(scene)) throw new Exception("Could not save " + ScenePath);
@@ -176,6 +188,14 @@ public static class TownBuilder
         Mat("Building3", new Color(0.85f, 0.83f, 0.78f));
         Mat("ParkedCar0", new Color(0.2f, 0.3f, 0.6f), 0.7f);
         Mat("ParkedCar1", new Color(0.6f, 0.6f, 0.62f), 0.7f);
+        // Phase 2: car lamps, street lamps, windows
+        Mat("TailGlow", new Color(0.35f, 0.02f, 0.02f), 0.6f, new Color(1.5f, 0.05f, 0.05f));
+        Mat("BrakeOn", new Color(1f, 0.1f, 0.1f), 0.6f, new Color(6f, 0.2f, 0.2f));
+        Mat("ReverseOn", Color.white, 0.6f, new Color(4f, 4f, 4f));
+        Mat("StreetLamp", new Color(0.9f, 0.88f, 0.8f), 0.5f, Color.black);   // NightLights lights it
+        Mat("Stone", new Color(0.72f, 0.7f, 0.66f), 0.3f);
+        for (int i = 0; i < 4; i++) TownArt.MakeFacadeMaterial(Mats["Building" + i]);
+        Mats["LightPool"] = TownArt.LightPoolMaterial($"{MatFolder}/LightPool.mat");
         AssetDatabase.SaveAssets();
     }
 
@@ -222,38 +242,62 @@ public static class TownBuilder
         Prim(PrimitiveType.Cube, "Ground", town, new Vector3(0f, -0.5f, 25f), new Vector3(600f, 1f, 500f), "Grass", keepCollider: true);
     }
 
+    // Road centre lines between junction boxes: centre line, pavements both sides, street lamps.
+    static readonly List<(Vector2 a, Vector2 b)> Segments = new List<(Vector2, Vector2)>
+    {
+        // original town
+        (new Vector2(0f, -160f), new Vector2(0f, -104f)), (new Vector2(0f, -96f), new Vector2(0f, -4f)),
+        (new Vector2(0f, 4f), new Vector2(0f, 92f)),
+        (new Vector2(-200f, 0f), new Vector2(-164f, 0f)), (new Vector2(-156f, 0f), new Vector2(-129f, 0f)),
+        (new Vector2(-121f, 0f), new Vector2(-4f, 0f)),
+        (new Vector2(4f, 0f), new Vector2(76f, 0f)), (new Vector2(84f, 0f), new Vector2(156f, 0f)),
+        (new Vector2(164f, 0f), new Vector2(200f, 0f)),
+        (new Vector2(18f, 110f), new Vector2(156f, 110f)), (new Vector2(-156f, 110f), new Vector2(-18f, 110f)),
+        (new Vector2(160f, 4f), new Vector2(160f, 106f)), (new Vector2(-160f, 4f), new Vector2(-160f, 106f)),
+        // south district (phase 2)
+        (new Vector2(-156f, -100f), new Vector2(-129f, -100f)), (new Vector2(-121f, -100f), new Vector2(-4f, -100f)),
+        (new Vector2(4f, -100f), new Vector2(76f, -100f)), (new Vector2(84f, -100f), new Vector2(156f, -100f)),
+        (new Vector2(160f, -96f), new Vector2(160f, -4f)), (new Vector2(-160f, -96f), new Vector2(-160f, -4f)),
+        (new Vector2(80f, -96f), new Vector2(80f, -4f)), (new Vector2(-125f, -96f), new Vector2(-125f, -4f)),
+    };
+
+    static readonly List<Rect> RoadRects = new List<Rect>();
+    static Transform walkways;
+
     static void BuildRoads()
     {
         Transform roads = Group("Roads");
+        walkways = Group("Walkways (navmesh)");
+        RoadRects.Clear();
 
         // Asphalt (overlapping at junctions, same material: no visible seam).
         Asphalt(roads, "Avenue", new Vector2(0f, -160f), new Vector2(0f, 92f));
         Asphalt(roads, "Boulevard", new Vector2(-200f, 0f), new Vector2(200f, 0f));
         Asphalt(roads, "Rue East", new Vector2(18f, 110f), new Vector2(164f, 110f));
         Asphalt(roads, "Rue West", new Vector2(-164f, 110f), new Vector2(-18f, 110f));
-        Asphalt(roads, "East Street", new Vector2(160f, -4f), new Vector2(160f, 114f));
-        Asphalt(roads, "West Street", new Vector2(-160f, -4f), new Vector2(-160f, 114f));
+        Asphalt(roads, "East Street", new Vector2(160f, -104f), new Vector2(160f, 114f));
+        Asphalt(roads, "West Street", new Vector2(-160f, -104f), new Vector2(-160f, 114f));
+        Asphalt(roads, "South Road", new Vector2(-164f, -100f), new Vector2(164f, -100f));
+        Asphalt(roads, "Market Street", new Vector2(80f, -100f), new Vector2(80f, 0f));
+        Asphalt(roads, "Mill Street", new Vector2(-125f, -100f), new Vector2(-125f, 0f));
 
-        // Centre lines and pavements, only between junction boxes.
-        var segments = new[]
-        {
-            (new Vector2(0f, -160f), new Vector2(0f, -4f)), (new Vector2(0f, 4f), new Vector2(0f, 92f)),
-            (new Vector2(-200f, 0f), new Vector2(-164f, 0f)), (new Vector2(-156f, 0f), new Vector2(-4f, 0f)),
-            (new Vector2(4f, 0f), new Vector2(156f, 0f)), (new Vector2(164f, 0f), new Vector2(200f, 0f)),
-            (new Vector2(18f, 110f), new Vector2(156f, 110f)), (new Vector2(-156f, 110f), new Vector2(-18f, 110f)),
-            (new Vector2(160f, 4f), new Vector2(160f, 106f)), (new Vector2(-160f, 4f), new Vector2(-160f, 106f)),
-        };
-        foreach (var (a, b) in segments)
+        foreach (var (a, b) in Segments)
         {
             Strip(roads, "Centre line", a, b, 0f, 0.15f, LineY, "Line");
-            Strip(roads, "Pavement", a, b, RoadWidth * 0.5f + 1.2f, 2f, 0.015f, "Sidewalk");
-            Strip(roads, "Pavement", a, b, -(RoadWidth * 0.5f + 1.2f), 2f, 0.015f, "Sidewalk");
+            // Pavements live under the walkways group: they are what the civilians' NavMesh is baked from.
+            Strip(walkways, "Pavement", a, b, RoadWidth * 0.5f + 1.2f, 2f, 0.015f, "Sidewalk");
+            Strip(walkways, "Pavement", a, b, -(RoadWidth * 0.5f + 1.2f), 2f, 0.015f, "Sidewalk");
+            Strip(roads, "Kerb", a, b, RoadWidth * 0.5f + 0.12f, 0.2f, 0.03f, "Kerb");
+            Strip(roads, "Kerb", a, b, -(RoadWidth * 0.5f + 0.12f), 0.2f, 0.03f, "Kerb");
         }
     }
 
     static void Asphalt(Transform parent, string roadName, Vector2 a, Vector2 b)
     {
         Strip(parent, roadName, a, b, 0f, RoadWidth, 0.01f, "Asphalt");
+        Vector2 min = Vector2.Min(a, b), max = Vector2.Max(a, b);
+        const float margin = RoadWidth * 0.5f + 3f;     // road + pavement
+        RoadRects.Add(Rect.MinMaxRect(min.x - margin, min.y - margin, max.x + margin, max.y + margin));
     }
 
     /// <summary>A flat strip along an axis-aligned segment, offset sideways (no collider).</summary>
@@ -275,7 +319,7 @@ public static class TownBuilder
         Prim(PrimitiveType.Cylinder, "Ring edge", r, c + new Vector3(0f, 0.016f, 0f), new Vector3(21f, 0.01f, 21f), "Line");
         GameObject island = Prim(PrimitiveType.Cylinder, "Central island", r, c + new Vector3(0f, 0.5f, 0f), new Vector3(20f, 0.5f, 20f), "Grass");
         island.AddComponent<MeshCollider>().sharedMesh = island.GetComponent<MeshFilter>().sharedMesh;
-        Prim(PrimitiveType.Cube, "Monument", r, c + new Vector3(0f, 3f, 0f), new Vector3(2f, 5f, 2f), "Building3", keepCollider: true);
+        Prim(PrimitiveType.Cube, "Monument", r, c + new Vector3(0f, 3f, 0f), new Vector3(2f, 5f, 2f), "Stone", keepCollider: true);
         Sign(r, "Roundabout sign", new Vector3(5.5f, 0f, 84f), Vector3.forward, "SignWhite", "ROUNDABOUT", Color.blue);
     }
 
@@ -295,6 +339,14 @@ public static class TownBuilder
         Zone(z, 50, new Vector2(160f, 55f), new Vector2(10f, 102f));    // East Street
         Zone(z, 50, new Vector2(-160f, 55f), new Vector2(10f, 102f));   // West Street
         Zone(z, 30, new Vector2(-80f, -25f), new Vector2(40f, 34f));    // Parking lot
+        // South district
+        Zone(z, 50, new Vector2(-80f, -100f), new Vector2(152f, 10f));  // South Road west
+        Zone(z, 30, new Vector2(40f, -100f), new Vector2(72f, 10f));    // South Road school zone (zebra)
+        Zone(z, 50, new Vector2(120f, -100f), new Vector2(72f, 10f));   // South Road east
+        Zone(z, 50, new Vector2(160f, -50f), new Vector2(10f, 92f));    // East Street south
+        Zone(z, 50, new Vector2(-160f, -50f), new Vector2(10f, 92f));   // West Street south
+        Zone(z, 30, new Vector2(80f, -50f), new Vector2(10f, 92f));     // Market Street
+        Zone(z, 40, new Vector2(-125f, -50f), new Vector2(10f, 92f));   // Mill Street
 
         Transform s = Group("Speed signs");
         var signs = new (int limit, Vector2 pos, Vector3 dir)[]
@@ -310,6 +362,14 @@ public static class TownBuilder
             (50, new Vector2(154.5f, 102f), Vector3.back), (50, new Vector2(165.5f, 8f), Vector3.forward),
             (50, new Vector2(-165.5f, 102f), Vector3.back), (50, new Vector2(-154.5f, 8f), Vector3.forward),
             (30, new Vector2(-85.5f, -9f), Vector3.back),
+            // South district
+            (50, new Vector2(-152f, -105.5f), Vector3.right), (50, new Vector2(-8f, -94.5f), Vector3.left),
+            (30, new Vector2(8f, -105.5f), Vector3.right), (30, new Vector2(72f, -94.5f), Vector3.left),
+            (50, new Vector2(88f, -105.5f), Vector3.right), (50, new Vector2(152f, -94.5f), Vector3.left),
+            (50, new Vector2(165.5f, -92f), Vector3.forward), (50, new Vector2(154.5f, -8f), Vector3.back),
+            (50, new Vector2(-154.5f, -92f), Vector3.forward), (50, new Vector2(-165.5f, -8f), Vector3.back),
+            (30, new Vector2(85.5f, -92f), Vector3.forward), (30, new Vector2(74.5f, -8f), Vector3.back),
+            (40, new Vector2(-119.5f, -92f), Vector3.forward), (40, new Vector2(-130.5f, -8f), Vector3.back),
         };
         foreach (var (limit, pos, dir) in signs)
             Sign(s, $"Speed limit {limit}", new Vector3(pos.x, 0f, pos.y), dir, "SignWhite", limit.ToString(), Color.black, ring: true);
@@ -431,6 +491,15 @@ public static class TownBuilder
         Transform s = Group("Stop signs");
         StopSign(s, "East Street", new Vector3(160f - LaneOffset, 0f, 5f), Vector3.back, new Vector3(154.5f, 0f, 6.5f));
         StopSign(s, "West Street", new Vector3(-160f - LaneOffset, 0f, 5f), Vector3.back, new Vector3(-165.5f, 0f, 6.5f));
+        // South district: the side roads give way to the Avenue and the Boulevard.
+        StopSign(s, "South Road eastbound", new Vector3(-5f, 0f, -100f - LaneOffset), Vector3.right, new Vector3(-6.5f, 0f, -105.5f));
+        StopSign(s, "South Road westbound", new Vector3(5f, 0f, -100f + LaneOffset), Vector3.left, new Vector3(6.5f, 0f, -94.5f));
+        StopSign(s, "Market Street northbound", new Vector3(80f + LaneOffset, 0f, -5f), Vector3.forward, new Vector3(85.5f, 0f, -6.5f));
+        StopSign(s, "Market Street southbound", new Vector3(80f - LaneOffset, 0f, -95f), Vector3.back, new Vector3(74.5f, 0f, -93.5f));
+        StopSign(s, "Mill Street northbound", new Vector3(-125f + LaneOffset, 0f, -5f), Vector3.forward, new Vector3(-119.5f, 0f, -6.5f));
+        StopSign(s, "Mill Street southbound", new Vector3(-125f - LaneOffset, 0f, -95f), Vector3.back, new Vector3(-130.5f, 0f, -93.5f));
+        StopSign(s, "East Street northbound", new Vector3(160f + LaneOffset, 0f, -5f), Vector3.forward, new Vector3(165.5f, 0f, -6.5f));
+        StopSign(s, "West Street northbound", new Vector3(-160f + LaneOffset, 0f, -5f), Vector3.forward, new Vector3(-154.5f, 0f, -6.5f));
     }
 
     static void StopSign(Transform parent, string where, Vector3 linePos, Vector3 travelDir, Vector3 signPos)
@@ -451,12 +520,14 @@ public static class TownBuilder
 
     static void BuildZebraCrossing()
     {
+        // Phase 2: two more crossings in the south district (used by the civilians).
+        Transform more = Group("Zebra crossings (south district)");
+        ZebraAt(more, "South Road school", new Vector3(40f, 0f, -100f), roadAlongZ: false);
+        ZebraAt(more, "Market Street", new Vector3(80f, 0f, -50f), roadAlongZ: true);
+
         Transform z = Group("Zebra crossing");
         const float zc = -60f;
-        for (int i = 0; i < 8; i++)
-            Prim(PrimitiveType.Cube, "Stripe", z, new Vector3(-3.5f + i, LineY, zc), new Vector3(0.5f, 0.02f, 3f), "Line");
-
-        var crossing = Trigger<ZebraCrossing>("Zebra crossing zone", z, new Vector3(0f, 1.5f, zc), new Vector3(8f, 3f, 3f), Quaternion.identity);
+        ZebraCrossing crossing = ZebraAt(z, "Avenue", new Vector3(0f, 0f, zc), roadAlongZ: true);
 
         var sideA = new GameObject("Pavement west").transform;
         sideA.SetParent(z, false);
@@ -473,10 +544,33 @@ public static class TownBuilder
         Set(ped, "crossing", crossing);
         Set(ped, "sideA", sideA);
         Set(ped, "sideB", sideB);
-
-        Sign(z, "Crossing sign", new Vector3(5.5f, 0f, zc - 12f), Vector3.forward, "SignWhite", "ZEBRA", new Color(0.1f, 0.3f, 0.9f));
-        Sign(z, "Crossing sign", new Vector3(-5.5f, 0f, zc + 12f), Vector3.back, "SignWhite", "ZEBRA", new Color(0.1f, 0.3f, 0.9f));
     }
+
+    /// <summary>
+    /// A zebra crossing across a road: stripes, the trigger the examiner and civilians use (its local
+    /// X axis points across the road), a walkway strip for the NavMesh, and a sign each way.
+    /// </summary>
+    static ZebraCrossing ZebraAt(Transform parent, string where, Vector3 center, bool roadAlongZ)
+    {
+        Quaternion rot = roadAlongZ ? Quaternion.identity : Quaternion.Euler(0f, 90f, 0f);
+        Vector3 along = rot * Vector3.forward;          // along the road
+        for (int i = 0; i < 8; i++)
+            Prim(PrimitiveType.Cube, "Stripe", parent, center + rot * new Vector3(-3.5f + i, LineY, 0f), new Vector3(0.5f, 0.02f, 3f), "Line", rot: rot);
+        var crossing = Trigger<ZebraCrossing>($"Zebra crossing zone {where}", parent, center + Vector3.up * 1.5f, new Vector3(8f, 3f, 3f), rot);
+
+        // Walkway joining both pavements (only for the NavMesh bake; hidden after baking).
+        GameObject walk = Prim(PrimitiveType.Cube, "Zebra walkway (navmesh)", walkways, center + Vector3.up * 0.012f,
+                               new Vector3(RoadWidth + 2.6f, 0.02f, 2.6f), "Asphalt", rot: rot);
+        walk.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        ZebraWalkways.Add(walk.GetComponent<MeshRenderer>());
+
+        Vector3 right = rot * Vector3.right;
+        Sign(parent, "Crossing sign", center - along * 12f + right * 5.5f, along, "SignWhite", "ZEBRA", new Color(0.1f, 0.3f, 0.9f));
+        Sign(parent, "Crossing sign", center + along * 12f - right * 5.5f, -along, "SignWhite", "ZEBRA", new Color(0.1f, 0.3f, 0.9f));
+        return crossing;
+    }
+
+    static readonly List<MeshRenderer> ZebraWalkways = new List<MeshRenderer>();
 
     // ------------------------------------------------------------------ indicator zones
 
@@ -490,6 +584,14 @@ public static class TownBuilder
         TurnZoneBox(t, "Corner North-West", new Vector2(-160f, 110f), 20f, ZoneKind.Junction);
         TurnZoneBox(t, "Parking entrance", new Vector2(-80f, -2f), 18f, ZoneKind.Junction);
         TurnZoneBox(t, "Roundabout", new Vector2(0f, 110f), 48f, ZoneKind.Roundabout);
+        // South district
+        TurnZoneBox(t, "South crossroad", new Vector2(0f, -100f), 20f, ZoneKind.Junction);
+        TurnZoneBox(t, "Corner South-East", new Vector2(160f, -100f), 20f, ZoneKind.Junction);
+        TurnZoneBox(t, "Corner South-West", new Vector2(-160f, -100f), 20f, ZoneKind.Junction);
+        TurnZoneBox(t, "Market T north", new Vector2(80f, 0f), 20f, ZoneKind.Junction);
+        TurnZoneBox(t, "Market T south", new Vector2(80f, -100f), 20f, ZoneKind.Junction);
+        TurnZoneBox(t, "Mill T north", new Vector2(-125f, 0f), 20f, ZoneKind.Junction);
+        TurnZoneBox(t, "Mill T south", new Vector2(-125f, -100f), 20f, ZoneKind.Junction);
     }
 
     static void TurnZoneBox(Transform parent, string zoneName, Vector2 c, float size, ZoneKind kind)
@@ -547,27 +649,58 @@ public static class TownBuilder
     static void BuildBuildings()
     {
         Transform b = Group("Buildings");
+        TownArt.BeginBuildings();
         Block(b, 8f, 8f, 152f, 102f);
         Block(b, -152f, 8f, -8f, 102f);
-        Block(b, 8f, -150f, 195f, -8f);
-        Block(b, -195f, -150f, -8f, -8f);
         Block(b, -195f, 118f, 195f, 190f);
         Block(b, 168f, 8f, 195f, 102f);
         Block(b, -195f, 8f, -168f, 102f);
+        // South district blocks, between the new streets
+        Block(b, 8f, -92f, 74f, -8f);
+        Block(b, 86f, -92f, 152f, -8f);
+        Block(b, 168f, -92f, 195f, -8f);
+        Block(b, -119f, -92f, -8f, -8f);
+        Block(b, -152f, -92f, -131f, -8f);
+        Block(b, -195f, -92f, -168f, -8f);
+        Block(b, 8f, -150f, 195f, -108f);
+        Block(b, -195f, -150f, -8f, -108f);
+        TownArt.EndBuildings();
     }
 
+    /// <summary>
+    /// Buildings with window grids (TownArt facade atlas): 2 to 8 floors, shops or windows on the
+    /// ground floor, a door per wall, a parapet, and sometimes a rooftop unit. One box collider each.
+    /// </summary>
     static void Block(Transform parent, float x0, float z0, float x1, float z1)
     {
-        for (float x = x0; x + 12f <= x1; x += 26f)
-        for (float z = z0; z + 12f <= z1; z += 26f)
+        for (float x = x0; x + 10f <= x1; x += 24f)
+        for (float z = z0; z + 10f <= z1; z += 24f)
         {
             float w = Mathf.Min(12f + (float)rng.NextDouble() * 9f, x1 - x);
             float d = Mathf.Min(12f + (float)rng.NextDouble() * 9f, z1 - z);
-            float h = 6f + (float)rng.NextDouble() * 20f;
+            int floors = 2 + rng.Next(0, 7);
             var rect = new Rect(x, z, w, d);
             if (Excluded(rect)) continue;
-            Prim(PrimitiveType.Cube, "Building", parent, new Vector3(x + w * 0.5f, h * 0.5f, z + d * 0.5f), new Vector3(w, h, d),
-                 "Building" + rng.Next(0, 4), keepCollider: true);
+
+            var go = new GameObject("Building");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = new Vector3(x + w * 0.5f, 0f, z + d * 0.5f);
+            go.AddComponent<MeshFilter>().sharedMesh = TownArt.BuildingMesh(w, d, floors, rng);
+            go.AddComponent<MeshRenderer>().sharedMaterial = Mats["Building" + rng.Next(0, 4)];
+            float height = 3.6f + (floors - 1) * 3f;
+            var box = go.AddComponent<BoxCollider>();
+            box.center = new Vector3(0f, height * 0.5f, 0f);
+            box.size = new Vector3(w, height, d);
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic);
+
+            if (rng.NextDouble() < 0.55)        // rooftop unit (air conditioning / stair housing)
+            {
+                float uw = 2f + (float)rng.NextDouble() * 3f, ud = 2f + (float)rng.NextDouble() * 3f;
+                GameObject unit = Prim(PrimitiveType.Cube, "Rooftop unit", go.transform,
+                                       new Vector3(((float)rng.NextDouble() - 0.5f) * (w - uw - 2f), height + 0.9f, ((float)rng.NextDouble() - 0.5f) * (d - ud - 2f)),
+                                       new Vector3(uw, 1.8f, ud), "Pole");
+                GameObjectUtility.SetStaticEditorFlags(unit, StaticEditorFlags.BatchingStatic);
+            }
         }
     }
 
@@ -577,7 +710,75 @@ public static class TownBuilder
         Vector2 nearest = new Vector2(Mathf.Clamp(roundabout.x, r.xMin, r.xMax), Mathf.Clamp(roundabout.y, r.yMin, r.yMax));
         if (Vector2.Distance(nearest, roundabout) < 28f) return true;
         if (r.Overlaps(new Rect(-106f, -48f, 52f, 44f))) return true;   // parking lot
+        foreach (Rect road in RoadRects) if (r.Overlaps(road)) return true;
         return false;
+    }
+
+    // ------------------------------------------------------------------ street lamps (night)
+
+    /// <summary>
+    /// A lamp every 30 m along each road, alternating sides. The heads use one emissive material
+    /// that NightLights switches; under each lamp a fake light pool (additive quad) shows at night.
+    /// No real-time lights: works on a weak PC.
+    /// </summary>
+    static GameObject BuildStreetLamps()
+    {
+        Transform lamps = Group("Street lamps");
+        Transform pools = new GameObject("Light pools (night only)").transform;
+        pools.SetParent(lamps, false);
+        int n = 0;
+        foreach (var (a, b) in Segments)
+        {
+            Vector2 dir = (b - a).normalized;
+            float length = Vector2.Distance(a, b);
+            var side2 = new Vector2(dir.y, -dir.x);         // to the right of travel a -> b
+            for (float s = 8f; s < length - 4f; s += 30f, n++)
+            {
+                float sign = n % 2 == 0 ? 1f : -1f;
+                Vector2 p = a + dir * s + side2 * sign * (RoadWidth * 0.5f + 2.0f);
+                var basePos = new Vector3(p.x, 0f, p.y);
+                Vector3 toRoad = -new Vector3(side2.x, 0f, side2.y) * sign;
+                var root = new GameObject("Street lamp").transform;
+                root.SetParent(lamps, false);
+                root.SetPositionAndRotation(basePos, Quaternion.LookRotation(toRoad));
+                Prim(PrimitiveType.Cylinder, "Pole", root, new Vector3(0f, 3.2f, 0f), new Vector3(0.14f, 3.2f, 0.14f), "Pole", keepCollider: true);
+                Prim(PrimitiveType.Cube, "Arm", root, new Vector3(0f, 6.3f, 0.75f), new Vector3(0.1f, 0.1f, 1.5f), "Pole");
+                Prim(PrimitiveType.Cube, "Lamp head", root, new Vector3(0f, 6.22f, 1.45f), new Vector3(0.35f, 0.12f, 0.7f), "StreetLamp");
+                foreach (Renderer r in root.GetComponentsInChildren<Renderer>())
+                    GameObjectUtility.SetStaticEditorFlags(r.gameObject, StaticEditorFlags.BatchingStatic);
+
+                GameObject pool = Prim(PrimitiveType.Quad, "Light pool", pools, basePos + toRoad * 2.2f + Vector3.up * 0.045f,
+                                       new Vector3(9f, 9f, 1f), "LightPool", rot: Quaternion.Euler(90f, 0f, 0f));
+                pool.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                pool.GetComponent<MeshRenderer>().receiveShadows = false;
+            }
+        }
+        pools.gameObject.SetActive(false);   // NightLights shows them after dark
+        Debug.Log($"[TownBuilder] {n} street lamps.");
+        return pools.gameObject;
+    }
+
+    // ------------------------------------------------------------------ NavMesh for civilians
+
+    /// <summary>Bakes the civilians' NavMesh from the pavements and zebra walkways only.</summary>
+    static NavMeshSurface BakeWalkways()
+    {
+        var surface = walkways.gameObject.AddComponent<NavMeshSurface>();
+        surface.agentTypeID = 0;                                   // Humanoid
+        surface.collectObjects = CollectObjects.Children;
+        surface.useGeometry = UnityEngine.AI.NavMeshCollectGeometry.RenderMeshes;
+        surface.overrideVoxelSize = true;
+        surface.voxelSize = 0.12f;
+        surface.BuildNavMesh();
+        Require(surface.navMeshData, "baked NavMesh");
+
+        const string path = "Assets/Generated/TownNavMesh.asset";
+        if (AssetDatabase.LoadAssetAtPath<Object>(path) != null) AssetDatabase.DeleteAsset(path);
+        AssetDatabase.CreateAsset(surface.navMeshData, path);
+        surface.navMeshData = AssetDatabase.LoadAssetAtPath<UnityEngine.AI.NavMeshData>(path);
+
+        foreach (MeshRenderer r in ZebraWalkways) r.enabled = false;   // only needed for the bake
+        return surface;
     }
 
     // ------------------------------------------------------------------ the car
@@ -642,6 +843,24 @@ public static class TownBuilder
         SetF(controller, "idleBrakeTorque", 150f);
         SetF(controller, "handbrakeTorque", 3000f);
 
+        // Phase 2: the low-poly Blender car replaces the box body, the cabin and the cylinder wheels.
+        Transform old = ct.Find(CarExtrasName);
+        if (old != null) Object.DestroyImmediate(old.gameObject);
+        Transform extras = new GameObject(CarExtrasName).transform;
+        extras.SetParent(ct, false);
+        var modelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(CarModelPath);
+        Require(modelPrefab, CarModelPath + " (menu Driving Permit > Build Low-Poly Car Prefab)");
+        var model = (GameObject)PrefabUtility.InstantiatePrefab(modelPrefab, extras);
+        model.transform.localPosition = Vector3.zero;
+        model.transform.localRotation = Quaternion.identity;
+        Transform M(string n) { Transform t = model.transform.Find(n); Require(t, "LowPolyCar/" + n); return t; }
+
+        // Old visuals stay (hidden) so nothing else breaks; the Body keeps its BoxCollider for collisions.
+        Transform oldBody = ct.Find("Body");
+        if (oldBody != null && oldBody.TryGetComponent(out MeshRenderer bodyRenderer)) bodyRenderer.enabled = false;
+        foreach (Transform m in meshes) if (m.TryGetComponent(out MeshRenderer mr)) mr.enabled = false;
+
+        string[] modelWheels = { "Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR" };
         var visuals = GetOrAdd<WheelVisuals>(car);
         var so = new SerializedObject(visuals);
         SerializedProperty arr = Prop(so, "wheels");
@@ -650,8 +869,9 @@ public static class TownBuilder
         {
             SerializedProperty e = arr.GetArrayElementAtIndex(i);
             e.FindPropertyRelative("collider").objectReferenceValue = wheels[i];
-            e.FindPropertyRelative("mesh").objectReferenceValue = meshes[i];
+            e.FindPropertyRelative("mesh").objectReferenceValue = M(modelWheels[i]);
         }
+        Prop(so, "meshRotationOffset").vector3Value = Vector3.zero;   // Blender wheels already turn about X
         so.ApplyModifiedPropertiesWithoutUndo();
 
         rig.Signals = GetOrAdd<TurnSignals>(car);
@@ -664,33 +884,19 @@ public static class TownBuilder
         rig.Sensor = GetOrAdd<RoadSensor>(car);
         rig.Collisions = GetOrAdd<CarCollisionReporter>(car);
 
-        // Visual extras: cabin, lamps, headlights.
-        Transform old = ct.Find(CarExtrasName);
-        if (old != null) Object.DestroyImmediate(old.gameObject);
-        Transform extras = new GameObject(CarExtrasName).transform;
-        extras.SetParent(ct, false);
-        Prim(PrimitiveType.Cube, "Cabin", extras, new Vector3(0f, 0.93f, -0.25f), new Vector3(1.6f, 0.56f, 2.1f), "Glass");
-
-        GameObject fl = Prim(PrimitiveType.Cube, "Indicator FL", extras, new Vector3(-0.8f, 0.45f, 2.0f), new Vector3(0.22f, 0.14f, 0.06f), "Indicator");
-        GameObject rl = Prim(PrimitiveType.Cube, "Indicator RL", extras, new Vector3(-0.8f, 0.45f, -2.0f), new Vector3(0.22f, 0.14f, 0.06f), "Indicator");
-        GameObject fr = Prim(PrimitiveType.Cube, "Indicator FR", extras, new Vector3(0.8f, 0.45f, 2.0f), new Vector3(0.22f, 0.14f, 0.06f), "Indicator");
-        GameObject rr = Prim(PrimitiveType.Cube, "Indicator RR", extras, new Vector3(0.8f, 0.45f, -2.0f), new Vector3(0.22f, 0.14f, 0.06f), "Indicator");
-        Prim(PrimitiveType.Cube, "Tail lamp L", extras, new Vector3(-0.55f, 0.45f, -2.0f), new Vector3(0.3f, 0.12f, 0.05f), "TailLamp");
-        Prim(PrimitiveType.Cube, "Tail lamp R", extras, new Vector3(0.55f, 0.45f, -2.0f), new Vector3(0.3f, 0.12f, 0.05f), "TailLamp");
-
+        // Lamps on the Blender model: indicators blink, headlamp glass glows, rear lamps switch material.
         var blinker = GetOrAdd<IndicatorBlinker>(car);
         Set(blinker, "signals", rig.Signals);
-        SetArray(blinker, "leftLamps", new Object[] { fl, rl });
-        SetArray(blinker, "rightLamps", new Object[] { fr, rr });
+        SetArray(blinker, "leftLamps", new Object[] { M("Indicator_FL").gameObject, M("Indicator_RL").gameObject });
+        SetArray(blinker, "rightLamps", new Object[] { M("Indicator_FR").gameObject, M("Indicator_RR").gameObject });
 
         var lamps = new List<Object>();
-        var lenses = new List<Object>();
-        foreach (float x in new[] { -0.55f, 0.55f })
+        var lenses = new List<Object> { M("HeadlampGlow_L").gameObject, M("HeadlampGlow_R").gameObject };
+        foreach (float x in new[] { -0.645f, 0.645f })
         {
-            lenses.Add(Prim(PrimitiveType.Cube, "Headlamp lens", extras, new Vector3(x, 0.45f, 2.01f), new Vector3(0.32f, 0.14f, 0.04f), "Headlamp"));
             var lightGo = new GameObject("Headlight");
             lightGo.transform.SetParent(extras, false);
-            lightGo.transform.localPosition = new Vector3(x, 0.5f, 2.1f);
+            lightGo.transform.localPosition = new Vector3(x, 0.26f, 2.12f);
             lightGo.transform.localRotation = Quaternion.Euler(8f, 0f, 0f);
             var l = lightGo.AddComponent<Light>();
             l.type = LightType.Spot;
@@ -716,6 +922,120 @@ public static class TownBuilder
         var horn = GetOrAdd<Horn>(car);
         Set(horn, "input", rig.Input);
 
+        // Rear lamps: dim with the headlights, bright when braking, white reverse lamps.
+        var controller2 = car.GetComponent<CarController>();
+        var tail = GetOrAdd<TailLights>(car);
+        Set(tail, "controller", controller2);
+        Set(tail, "headlights", rig.Lights);
+        SetArray(tail, "rearLamps", new Object[] { M("TailLamp_L").GetComponent<Renderer>(), M("TailLamp_R").GetComponent<Renderer>() });
+        Set(tail, "lampOff", Mats["TailLamp"]);
+        Set(tail, "tailOn", Mats["TailGlow"]);
+        Set(tail, "brakeOn", Mats["BrakeOn"]);
+        SetArray(tail, "reverseLamps", new Object[] { M("ReverseLamp_L").GetComponent<Renderer>(), M("ReverseLamp_R").GetComponent<Renderer>() });
+        Set(tail, "reverseOff", Mats["LampOff"]);
+        Set(tail, "reverseOn", Mats["ReverseOn"]);
+
+        // Engine and tyre sounds: three looping sources on a child object.
+        var audioGo = new GameObject("Car Audio");
+        audioGo.transform.SetParent(extras, false);
+        AudioSource Loop(string clip, float priorityVolume)
+        {
+            var s = audioGo.AddComponent<AudioSource>();
+            s.clip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioFolder + clip);
+            Require(s.clip, AudioFolder + clip);
+            s.loop = true;
+            s.playOnAwake = false;
+            s.spatialBlend = 0f;
+            s.priority = 64;
+            s.volume = priorityVolume;
+            return s;
+        }
+        var carAudio = audioGo.AddComponent<CarAudio>();
+        Set(carAudio, "car", rig.State);
+        Set(carAudio, "controller", controller2);
+        SetArray(carAudio, "wheels", wheels);
+        Set(carAudio, "engineIdle", Loop("engine_idle.wav", 0f));
+        Set(carAudio, "engineLoad", Loop("engine_load.wav", 0f));
+        Set(carAudio, "tyreSqueal", Loop("tyre_squeal.wav", 0f));
+
+        return rig;
+    }
+
+    // ------------------------------------------------------------------ world life: day/night, civilians, graphics
+
+    sealed class WorldRig
+    {
+        public DayNightCycle DayNight;
+        public GraphicsToggle Graphics;
+    }
+
+    static WorldRig SetupWorld(CarRig car, SessionInput session, GameObject lightPools)
+    {
+        var root = new GameObject(WorldRootName);
+        var rig = new WorldRig();
+
+        GameObject sunGo = GameObject.Find("Directional Light");
+        Require(sunGo, "GameObject 'Directional Light'");
+        var sun = sunGo.GetComponent<Light>();
+        sun.shadows = LightShadows.Soft;
+
+        // Fog and trilight ambient: the day/night script drives their colours.
+        RenderSettings.fog = true;
+        RenderSettings.fogMode = FogMode.Linear;
+        RenderSettings.fogStartDistance = 120f;
+        RenderSettings.fogEndDistance = 480f;
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+        RenderSettings.sun = sun;
+
+        rig.DayNight = root.AddComponent<DayNightCycle>();
+        Set(rig.DayNight, "sun", sun);
+        Set(rig.DayNight, "session", session);
+        SetF(rig.DayNight, "startHour", 11f);
+        SetF(rig.DayNight, "realMinutesPerDay", 24f);
+        SetF(rig.DayNight, "sunIntensity", 2f);
+
+        var night = root.AddComponent<NightLights>();
+        Set(night, "cycle", rig.DayNight);
+        var nso = new SerializedObject(night);
+        SerializedProperty glows = Prop(nso, "glows");
+        var glowList = new List<(Material, Color)> { (Mats["StreetLamp"], TownArt.LampNightGlow) };
+        for (int i = 0; i < 4; i++) glowList.Add((Mats["Building" + i], TownArt.WindowNightGlow));
+        glows.arraySize = glowList.Count;
+        for (int i = 0; i < glowList.Count; i++)
+        {
+            glows.GetArrayElementAtIndex(i).FindPropertyRelative("material").objectReferenceValue = glowList[i].Item1;
+            glows.GetArrayElementAtIndex(i).FindPropertyRelative("nightEmission").colorValue = glowList[i].Item2;
+        }
+        SerializedProperty nightOnly = Prop(nso, "nightOnly");
+        nightOnly.arraySize = 1;
+        nightOnly.GetArrayElementAtIndex(0).objectReferenceValue = lightPools;
+        nso.ApplyModifiedPropertiesWithoutUndo();
+
+        // Post-processing: subtle bloom so lamps and windows glow (F9 switches it off for weak PCs).
+        var cam = Camera.main;
+        Require(cam, "Main Camera");
+        var camData = cam.GetUniversalAdditionalCameraData();
+        camData.renderPostProcessing = true;
+        camData.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+        GameObject volumeGo = GameObject.Find("Global Volume");
+        if (volumeGo == null) volumeGo = new GameObject("Global Volume");
+        volumeGo.layer = 0;
+        var volume = GetOrAdd<UnityEngine.Rendering.Volume>(volumeGo);
+        volume.isGlobal = true;
+        volume.sharedProfile = TownArt.PostFxProfile();
+
+        rig.Graphics = root.AddComponent<GraphicsToggle>();
+        Set(rig.Graphics, "session", session);
+        Set(rig.Graphics, "mainCamera", cam);
+        Set(rig.Graphics, "sun", sun);
+
+        // Civilians on the pavements (NavMesh baked from the walkways).
+        var civRoot = new GameObject("Civilians");
+        civRoot.transform.SetParent(root.transform, false);
+        var spawner = civRoot.AddComponent<CivilianSpawner>();
+        Set(spawner, "car", car.State);
+        SetArray(spawner, "prefabs", TownArt.CivilianPrefabs(0));
+        SetI(spawner, "count", 28);
         return rig;
     }
 
@@ -819,6 +1139,8 @@ public static class TownBuilder
             ("5 Parking lot aisle", new Vector3(-88f, 0.7f, -28f), 90f),
             ("6 Before roundabout", new Vector3(LaneOffset, 0.7f, 50f), 0f),
             ("7 Boulevard westbound (60 zone, before parking entrance)", new Vector3(-30f, 0.7f, LaneOffset), 270f),
+            ("8 South Road eastbound (before STOP at the Avenue)", new Vector3(-45f, 0.7f, -100f - LaneOffset), 90f),
+            ("9 Market Street northbound (30 zone, zebra)", new Vector3(80f + LaneOffset, 0.7f, -88f), 0f),
         };
         var transforms = new List<Object>();
         foreach (var p in points)
@@ -840,7 +1162,7 @@ public static class TownBuilder
 
     // ------------------------------------------------------------------ HUD
 
-    static void SetupHud(CarRig car, ExamRig exam, SessionInput session)
+    static void SetupHud(CarRig car, ExamRig exam, SessionInput session, WorldRig world)
     {
         GameObject canvasGo = GameObject.Find("Canvas");
         Require(canvasGo, "GameObject 'Canvas'");
@@ -886,7 +1208,8 @@ public static class TownBuilder
             "<b>EXAM</b> Enter finish  R restart\n" +
             "Park: reverse into the coned bay, stop, pull Space\n" +
             "<b>TEST</b> F1 30fps  F2 144fps  F3 free  F4 trip reset\n" +
-            "1-7 teleport  F5/F6/F7 parking poses A/B/C");
+            "1-9 teleport  F5/F6/F7 parking poses A/B/C\n" +
+            "F8 time +3 h (night)  F9 graphics high/low");
         help.color = new Color(1f, 1f, 1f, 0.75f);
 
         // Report panel (hidden until the exam ends).
@@ -954,6 +1277,8 @@ public static class TownBuilder
         Set(debugHud, "car", car.State);
         Set(debugHud, "session", session);
         Set(debugHud, "label", debug);
+        Set(debugHud, "dayNight", world.DayNight);
+        Set(debugHud, "graphics", world.Graphics);
     }
 
     static TextMeshProUGUI UIText(RectTransform parent, string textName, Vector2 anchor, Vector2 pos, Vector2 size, float fontSize,

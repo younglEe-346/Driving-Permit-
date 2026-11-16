@@ -25,7 +25,8 @@ public class CollisionChecker : MonoBehaviour
 
     void OnHit(CarHit hit)
     {
-        bool pedestrian = hit.Other.TryGetComponent(out Pedestrian _);
+        bool pedestrian = hit.Other.TryGetComponent(out Pedestrian _) ||
+                          hit.Other.GetComponentInParent<Civilian>() != null;
         rule.Collided(hit.Other, hit.Other.name, hit.ImpactKmh, pedestrian, runner.Snapshot());
     }
 }
