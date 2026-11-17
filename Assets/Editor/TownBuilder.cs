@@ -114,6 +114,7 @@ public static partial class TownBuilder
         ExamRig exam = SetupExam(car, bay, actions, out SessionInput session);
         SetupVehicles(car, session);
         WorldRig world = SetupWorld(car, session, lightPools);
+        FillParkingLot();
         SetupHud(car, exam, session, world);
         Debug.Log($"[TownBuilder] NavMesh baked: {navMesh.navMeshData.name}.");
 
@@ -197,6 +198,12 @@ public static partial class TownBuilder
         Mat("ReverseOn", Color.white, 0.6f, new Color(4f, 4f, 4f));
         Mat("StreetLamp", new Color(0.9f, 0.88f, 0.8f), 0.5f, Color.black);   // NightLights lights it
         Mat("Stone", new Color(0.72f, 0.7f, 0.66f), 0.3f);
+        // Parking lot life: trees, hedges, the accessible bay, the P sign
+        Mat("Leaves", new Color(0.24f, 0.46f, 0.2f), 0.1f);
+        Mat("LeavesDark", new Color(0.16f, 0.36f, 0.17f), 0.1f);
+        Mat("Bark", new Color(0.36f, 0.25f, 0.16f), 0.1f);
+        Mat("BayBlue", new Color(0.18f, 0.36f, 0.7f), 0.1f);
+        Mat("SignBlue", new Color(0.08f, 0.3f, 0.75f), 0.4f);
         for (int i = 0; i < 4; i++) TownArt.MakeFacadeMaterial(Mats["Building" + i]);
         Mats["LightPool"] = TownArt.LightPoolMaterial($"{MatFolder}/LightPool.mat");
         AssetDatabase.SaveAssets();
@@ -603,50 +610,6 @@ public static partial class TownBuilder
         SetEnum(zone, "kind", (int)kind);
     }
 
-    // ------------------------------------------------------------------ parking lot
-
-    static ParkingBay BuildParkingLot()
-    {
-        Transform p = Group("Parking lot (reverse parking test)");
-        Prim(PrimitiveType.Cube, "Lot", p, new Vector3(-80f, 0.011f, -25f), new Vector3(40f, 0.02f, 34f), "Asphalt");
-        Prim(PrimitiveType.Cube, "Driveway", p, new Vector3(-80f, 0.011f, -6f), new Vector3(8f, 0.02f, 6f), "Asphalt");
-
-        const float bayZ = -39.25f;
-        for (int k = -6; k <= 5; k++)
-            Prim(PrimitiveType.Cube, "Bay line", p, new Vector3(-78.5f + 3f * k, LineY, bayZ), new Vector3(0.12f, 0.02f, 5.5f), "Line");
-        Prim(PrimitiveType.Cube, "Bay back line", p, new Vector3(-80f, LineY, -41.95f), new Vector3(36f, 0.02f, 0.12f), "Line");
-
-        // The test bay, framed by cones just outside its corners.
-        var bayGo = new GameObject("Test bay");
-        bayGo.transform.SetParent(p, false);
-        bayGo.transform.SetPositionAndRotation(new Vector3(-80f, 0f, bayZ), Quaternion.identity); // forward = +Z = out to the aisle
-        bayGo.layer = zonesLayer;
-        var area = bayGo.AddComponent<BoxCollider>();
-        area.isTrigger = true;
-        area.center = new Vector3(0f, 1.5f, 0f);
-        area.size = new Vector3(3.6f, 3f, 6.4f);
-        var bay = bayGo.AddComponent<ParkingBay>();
-        SetV2(bay, "baySize", new Vector2(3f, 5.5f));
-        Prim(PrimitiveType.Cube, "Bay highlight", bayGo.transform, new Vector3(0f, 0.018f, 0f), new Vector3(2.9f, 0.01f, 5.4f), "Sidewalk");
-
-        foreach (float dx in new[] { -1.85f, 1.85f })
-        foreach (float dz in new[] { -3.1f, 3.1f })
-        {
-            GameObject cone = Prim(PrimitiveType.Cylinder, "Cone", p, new Vector3(-80f + dx, 0.38f, bayZ + dz), new Vector3(0.32f, 0.38f, 0.32f), "Cone");
-            cone.AddComponent<MeshCollider>().convex = true; // replaces the primitive's capsule
-            var rb = cone.AddComponent<Rigidbody>();
-            rb.mass = 3f;
-            cone.AddComponent<Cone>();
-        }
-
-        // Parked cars two bays away on each side.
-        foreach (float x in new[] { -86f, -74f, -92f })
-            Prim(PrimitiveType.Cube, "Parked car", p, new Vector3(x, 0.75f, bayZ - 0.2f), new Vector3(1.9f, 1.4f, 4.3f),
-                 "ParkedCar" + rng.Next(0, 2), keepCollider: true);
-
-        return bay;
-    }
-
     // ------------------------------------------------------------------ buildings
 
     static void BuildBuildings()
@@ -741,24 +704,33 @@ public static partial class TownBuilder
                 Vector2 p = a + dir * s + side2 * sign * (RoadWidth * 0.5f + 2.0f);
                 var basePos = new Vector3(p.x, 0f, p.y);
                 Vector3 toRoad = -new Vector3(side2.x, 0f, side2.y) * sign;
-                var root = new GameObject("Street lamp").transform;
-                root.SetParent(lamps, false);
-                root.SetPositionAndRotation(basePos, Quaternion.LookRotation(toRoad));
-                Prim(PrimitiveType.Cylinder, "Pole", root, new Vector3(0f, 3.2f, 0f), new Vector3(0.14f, 3.2f, 0.14f), "Pole", keepCollider: true);
-                Prim(PrimitiveType.Cube, "Arm", root, new Vector3(0f, 6.3f, 0.75f), new Vector3(0.1f, 0.1f, 1.5f), "Pole");
-                Prim(PrimitiveType.Cube, "Lamp head", root, new Vector3(0f, 6.22f, 1.45f), new Vector3(0.35f, 0.12f, 0.7f), "StreetLamp");
-                foreach (Renderer r in root.GetComponentsInChildren<Renderer>())
-                    GameObjectUtility.SetStaticEditorFlags(r.gameObject, StaticEditorFlags.BatchingStatic);
-
-                GameObject pool = Prim(PrimitiveType.Quad, "Light pool", pools, basePos + toRoad * 2.2f + Vector3.up * 0.045f,
-                                       new Vector3(9f, 9f, 1f), "LightPool", rot: Quaternion.Euler(90f, 0f, 0f));
-                pool.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                pool.GetComponent<MeshRenderer>().receiveShadows = false;
+                PlaceLamp(lamps, pools, basePos, toRoad);
             }
         }
+        foreach (var (pos, dir) in ExtraLamps) { PlaceLamp(lamps, pools, pos, dir); n++; }
         pools.gameObject.SetActive(false);   // NightLights shows them after dark
         Debug.Log($"[TownBuilder] {n} street lamps.");
         return pools.gameObject;
+    }
+
+    /// <summary>Lamps placed by other builders (the parking lot): base position, direction the arm points.</summary>
+    static readonly List<(Vector3 pos, Vector3 dir)> ExtraLamps = new List<(Vector3, Vector3)>();
+
+    static void PlaceLamp(Transform lamps, Transform pools, Vector3 basePos, Vector3 toRoad)
+    {
+        var root = new GameObject("Street lamp").transform;
+        root.SetParent(lamps, false);
+        root.SetPositionAndRotation(basePos, Quaternion.LookRotation(toRoad));
+        Prim(PrimitiveType.Cylinder, "Pole", root, new Vector3(0f, 3.2f, 0f), new Vector3(0.14f, 3.2f, 0.14f), "Pole", keepCollider: true);
+        Prim(PrimitiveType.Cube, "Arm", root, new Vector3(0f, 6.3f, 0.75f), new Vector3(0.1f, 0.1f, 1.5f), "Pole");
+        Prim(PrimitiveType.Cube, "Lamp head", root, new Vector3(0f, 6.22f, 1.45f), new Vector3(0.35f, 0.12f, 0.7f), "StreetLamp");
+        foreach (Renderer r in root.GetComponentsInChildren<Renderer>())
+            GameObjectUtility.SetStaticEditorFlags(r.gameObject, StaticEditorFlags.BatchingStatic);
+
+        GameObject pool = Prim(PrimitiveType.Quad, "Light pool", pools, basePos + toRoad * 2.2f + Vector3.up * 0.045f,
+                               new Vector3(9f, 9f, 1f), "LightPool", rot: Quaternion.Euler(90f, 0f, 0f));
+        pool.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        pool.GetComponent<MeshRenderer>().receiveShadows = false;
     }
 
     // ------------------------------------------------------------------ NavMesh for civilians

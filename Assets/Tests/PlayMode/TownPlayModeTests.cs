@@ -1169,5 +1169,48 @@ namespace DrivingPermit.Tests
             sw.Select(0);
             yield return Simulate(0.5f);
         }
+
+        // ---------------------------------------------------------------- Parking lot
+
+        [UnityTest]
+        public IEnumerator Parking_lot_has_parked_vehicles_a_clear_test_bay_and_walkways()
+        {
+            Transform[] parked = Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
+                                       .Where(t => t.name.StartsWith("Parked ") && t.name != "Parked vehicles").ToArray();
+            Assert.GreaterOrEqual(parked.Count(t => t.name == "Parked car"), 10, "parked cars");
+            Assert.AreEqual(1, parked.Count(t => t.name == "Parked truck"), "parked truck");
+            Assert.AreEqual(1, parked.Count(t => t.name == "Parked motorcycle"), "parked motorcycle");
+            Assert.IsTrue(parked.All(t => t.GetComponent<Collider>() != null), "every parked vehicle can be hit");
+
+            // The test bay and the bays either side stay empty (only the cones), as before.
+            Collider[] inBays = Physics.OverlapBox(new Vector3(-80f, 1f, -39.25f), new Vector3(4.4f, 0.8f, 2.6f))
+                                       .Where(c => !c.isTrigger && c.GetComponent<Cone>() == null).ToArray();
+            Assert.AreEqual(0, inBays.Length, "solid things near the test bay: " + string.Join(", ", inBays.Select(c => c.name)));
+            foreach (Cone cone in Object.FindObjectsByType<Cone>(FindObjectsSortMode.None))
+                Assert.Greater(cone.transform.up.y, 0.95f, "test cones stand upright: " + cone.transform.position);
+
+            // Civilians can walk from the boulevard pavement round to the back of the lot.
+            Assert.IsTrue(UnityEngine.AI.NavMesh.SamplePosition(new Vector3(-90f, 0f, -5.2f), out UnityEngine.AI.NavMeshHit from, 1.5f, UnityEngine.AI.NavMesh.AllAreas), "boulevard pavement");
+            Assert.IsTrue(UnityEngine.AI.NavMesh.SamplePosition(new Vector3(-80f, 0f, -44.35f), out UnityEngine.AI.NavMeshHit to, 1.5f, UnityEngine.AI.NavMesh.AllAreas), "pavement behind the lot");
+            var path = new UnityEngine.AI.NavMeshPath();
+            UnityEngine.AI.NavMesh.CalculatePath(from.position, to.position, UnityEngine.AI.NavMesh.AllAreas, path);
+            Assert.AreEqual(UnityEngine.AI.NavMeshPathStatus.PathComplete, path.status, "walkable path round the lot");
+            yield break;
+        }
+
+        [UnityTest]
+        public IEnumerator Parking_lot_screenshots()
+        {
+            yield return Place(new Vector3(-88f, 0.7f, -26f), 90f);    // in the aisle, facing east
+            yield return Simulate(1.5f);
+            SaveCameraShot(new Vector3(-56f, 17f, -2f), new Vector3(-81f, 0f, -27f), "29_parking_lot.png");
+            SaveCameraShot(new Vector3(-67f, 1.7f, -21f), new Vector3(-84f, 0.9f, -37f), "30_parking_lot_ground.png");
+            SaveCameraShot(new Vector3(-92f, 1.8f, -30f), new Vector3(-80f, 0.8f, -12f), "31_parking_lot_front_row.png");
+            var cycle = Object.FindFirstObjectByType<DayNightCycle>();
+            cycle.Skip(11f);                                            // 22:00
+            yield return null;
+            yield return null;
+            SaveCameraShot(new Vector3(-56f, 17f, -2f), new Vector3(-81f, 0f, -27f), "32_parking_lot_night.png");
+        }
     }
 }

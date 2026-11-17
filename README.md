@@ -111,7 +111,7 @@ MonoBehaviour, so they can be tested without Play. Unity scripts live in the
 | UI | SpeedDisplay, SpeedLimitDisplay, CarStatusDisplay, FaultToast, ExamStatusDisplay, ReportScreen, FaultMapView, DebugHud, VehicleNameDisplay |
 | DebugTools | SessionInput, FrameRateSwitcher, DebugTeleporter |
 | CameraRig | CameraFollow |
-| Editor | TownBuilder (+ TownBuilder.Vehicles), TownSnapshots, TrafficBuilder, CivilianAnimation |
+| Editor | TownBuilder (+ TownBuilder.Vehicles, TownBuilder.ParkingLot), TownSnapshots, TrafficBuilder, CivilianAnimation |
 
 ## Testing points
 
@@ -147,6 +147,7 @@ PlayMode removes the wandering civilians after counting them, so exam tests stay
 | Post-processing | Bloom (quarter res), Neutral tonemapping, light colour grade, vignette (`Assets/Generated/TownPostFX.asset`); F9 turns it off | F9 = LOW |
 | Civilians | 28 low-poly people (168 tris, 4 looks) on a baked NavMesh of the pavements; they wander, sometimes cross at zebras, wait at the kerb when the car comes. Walk cycle: an Animator with a 1D blend tree (Idle at 0, Walk at 0.6 m/s) fed by `NavMeshAgent.velocity`, played at speed / 1.4 m/s so the feet never slide (`CivilianAnimator`, clips made by `CivilianAnimation`) | think 4x/s, Animator culls itself off-screen |
 | Truck and motorcycle | Press V when stopped to drive the car, a box truck (1,646 tris, 4.5 t, slow, heavy brakes, diesel sound) or a motorcycle with its rider (1,272 tris, 250 kg, twin-cylinder sound). Both are Blender models (`Tools/blender_build_vehicles.py`, `Art/Vehicles`). The motorcycle runs on 2 WheelColliders; its body is held upright by a roll stabiliser while the model and rider lean into turns by atan(v x yaw rate / g), the fork turns about a raked steering axis, the rider puts a foot down when stopped (`BikeController`). Same exam, HUD, minimap and camera for all three (`VehicleSwitcher`) | the unused vehicles are switched off; 1 palette texture for both |
+| Parking lot | Two rows of bays (front row with an accessible bay), kerbs, a hedge, 5 planters with low-poly trees (20-triangle crowns), 4 lamps lit at night, pavements on three sides that civilians walk on, a blue P sign, a pay machine, a bin. Parked: 10 low-poly cars in the 6 traffic colours (some reversed in, none perfectly straight), a delivery truck and a motorcycle on its side stand. The test bay, its cones and its free neighbours are unchanged (`TownBuilder.ParkingLot`) | static batched, one box collider per parked vehicle |
 
 Exam rules for civilians: hitting one is a Serious collision fault; a civilian walking into a
 stopped car is not a fault; a civilian on a zebra makes it "occupied" like the scripted pedestrian.
@@ -154,7 +155,7 @@ stopped car is not a fault; a civilian on a zebra makes it "occupied" like the s
 Rebuild everything with `Driving Permit > Rebuild Town` (also re-bakes the NavMesh).
 New code: `Rules/DayClock`, `Rules/EngineSoundModel`, `Car/CarAudio`, `Car/TailLights`,
 `World/DayNightCycle`, `World/NightLights`, `Civilians/*`, `DebugTools/GraphicsToggle`, `Editor/TownArt`, `Editor/CarModelSetup`,
-`Vehicle/*`, `UI/VehicleNameDisplay`, `Editor/TownBuilder.Vehicles`, `Editor/CivilianAnimation`.
+`Vehicle/*`, `UI/VehicleNameDisplay`, `Editor/TownBuilder.Vehicles`, `Editor/TownBuilder.ParkingLot`, `Editor/CivilianAnimation`.
 
 ## Known limitations
 
