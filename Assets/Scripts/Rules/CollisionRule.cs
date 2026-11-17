@@ -6,6 +6,8 @@ namespace DrivingPermit.Rules
     /// Collisions. A light touch (below seriousImpactKmh) is Minor; a real impact, or any
     /// contact with a pedestrian, is Serious. The same object can only give one fault per
     /// cooldown, so one crash with several contact points is one fault.
+    /// Being hit is not a fault: nothing counts while the car stands still, nor when the other
+    /// road user drove into the car (an AI car from behind).
     /// </summary>
     public sealed class CollisionRule : RuleBase
     {
@@ -22,10 +24,11 @@ namespace DrivingPermit.Rules
             this.cooldownSeconds = cooldownSeconds;
         }
 
-        public void Collided(object other, string otherName, float impactKmh, bool alwaysSerious, in DrivingSnapshot car)
+        public void Collided(object other, string otherName, float impactKmh, bool alwaysSerious, in DrivingSnapshot car,
+                             bool otherAtFault = false)
         {
-            // A pedestrian who walks into a car that is standing still is not the driver's fault.
-            if (alwaysSerious && car.IsStopped) return;
+            // Someone walking or driving into a car that is standing still is not the driver's fault.
+            if (car.IsStopped || otherAtFault) return;
             if (lastHit.TryGetValue(other, out float t) && car.Time - t < cooldownSeconds) return;
             lastHit[other] = car.Time;
 

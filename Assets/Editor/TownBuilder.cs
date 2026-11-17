@@ -1077,6 +1077,9 @@ public static class TownBuilder
         Set(spawner, "car", car.State);
         SetArray(spawner, "prefabs", TownArt.CivilianPrefabs(0));
         SetI(spawner, "count", 28);
+
+        // Step 4 (driving simulator): AI traffic on a lane network generated from the road segments.
+        TrafficBuilder.Build(root.transform, Segments, car.State, rig.DayNight, zonesLayer, wheelsLayer, minimapLayer, 12);
         return rig;
     }
 

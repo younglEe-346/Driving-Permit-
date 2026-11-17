@@ -23,10 +23,19 @@ public class CollisionChecker : MonoBehaviour
     void OnEnable() => collisions.Hit += OnHit;
     void OnDisable() { if (collisions != null) collisions.Hit -= OnHit; }
 
+    /// <summary>An AI car whose nose hit us while it was moving towards us (it rear-ended or side-swiped us).</summary>
+    static bool AiDroveIntoUs(CarHit hit)
+    {
+        if (!hit.Other.TryGetComponent(out AICar ai) || ai.Speed < 0.5f) return false;
+        Vector3 toContact = hit.Point - ai.transform.position;
+        toContact.y = 0f;
+        return Vector3.Dot(toContact.normalized, ai.transform.forward) > 0.5f;   // contact on its front
+    }
+
     void OnHit(CarHit hit)
     {
         bool pedestrian = hit.Other.TryGetComponent(out Pedestrian _) ||
                           hit.Other.GetComponentInParent<Civilian>() != null;
-        rule.Collided(hit.Other, hit.Other.name, hit.ImpactKmh, pedestrian, runner.Snapshot());
+        rule.Collided(hit.Other, hit.Other.name, hit.ImpactKmh, pedestrian, runner.Snapshot(), AiDroveIntoUs(hit));
     }
 }

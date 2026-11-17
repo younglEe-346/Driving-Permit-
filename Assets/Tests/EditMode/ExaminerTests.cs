@@ -102,5 +102,19 @@ namespace DrivingPermit.Tests
             rule.Collided(new object(), "Civilian", 0.2f, true, Snap.At(1f, 0.2f));
             Assert.AreEqual(0, faults.Count);
         }
+
+        [Test]
+        public void Being_hit_by_another_car_is_not_a_fault()
+        {
+            var rule = new CollisionRule(8f, 2f);
+            var faults = new List<Fault>();
+            rule.FaultRaised += faults.Add;
+            rule.Collided(new object(), "AI car", 15f, false, Snap.At(1f, 0.2f));                  // standing still
+            rule.Collided(new object(), "AI car", 12f, false, Snap.At(5f, 20f), otherAtFault: true); // it drove into us
+            Assert.AreEqual(0, faults.Count);
+            rule.Collided(new object(), "AI car", 12f, false, Snap.At(9f, 20f));                   // we drove into it
+            Assert.AreEqual(1, faults.Count);
+            Assert.AreEqual(Severity.Serious, faults[0].Severity);
+        }
     }
 }

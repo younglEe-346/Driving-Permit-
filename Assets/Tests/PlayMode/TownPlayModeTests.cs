@@ -46,10 +46,22 @@ namespace DrivingPermit.Tests
             var spawner = Object.FindFirstObjectByType<CivilianSpawner>();
             spawnedCivilians = spawner != null ? spawner.Spawned : -1;
             foreach (Civilian c in Object.FindObjectsByType<Civilian>(FindObjectsSortMode.None)) Object.Destroy(c.gameObject);
+            // Same for the AI traffic: count it, keep one car (switched off) as a template for the traffic tests.
+            network = Object.FindFirstObjectByType<TrafficNetwork>();
+            traffic = Object.FindFirstObjectByType<TrafficSpawner>();
+            spawnedTraffic = traffic != null ? traffic.Cars.Count : -1;
+            if (traffic != null)
+            {
+                traffic.enabled = false;
+                foreach (AICar c in traffic.Cars) Object.Destroy(c.gameObject);
+            }
             yield return Simulate(1f);
         }
 
         int spawnedCivilians;
+        int spawnedTraffic;
+        TrafficNetwork network;
+        TrafficSpawner traffic;
 
         [TearDown]
         public void Restore() => Time.timeScale = 1f;
@@ -660,6 +672,256 @@ namespace DrivingPermit.Tests
             Assert.AreEqual(1, runner.Report.Faults.Count);
             Assert.IsTrue(GameObject.Find("Report panel") != null, "report panel should be visible");
             Time.timeScale = 1f;
+        }
+
+        // ---------------------------------------------------------------- Step 4: AI traffic
+
+        AICar SpawnAI(int lane, float s, float kmh, int seed = 1)
+        {
+            Assert.IsNotNull(traffic, "the scene has AI traffic");
+            AICar ai = Object.Instantiate(traffic.Prefabs[seed % traffic.Prefabs.Count]);
+            ai.Init(network, lane, s, seed, kmh / 3.6f);
+            return ai;
+        }
+
+        /// <summary>The straight road lane through <paramref name="p"/> going <paramref name="dir"/>.</summary>
+        int LaneThrough(Vector2 p, Vector2 dir)
+        {
+            for (int i = 0; i < network.LaneCount; i++)
+            {
+                TrafficNetwork.Lane l = network.Info(i);
+                if (l.junction >= 0 || l.turn != 0 || l.points.Length != 2) continue;
+                Vector2 a = l.points[0], b = l.points[1], d = (b - a).normalized;
+                if (Vector2.Dot(d, dir) < 0.99f) continue;
+                float along = Vector2.Dot(p - a, d);
+                if (along < 0f || along > (b - a).magnitude) continue;
+                if ((p - a - d * along).magnitude < 0.5f) return i;
+            }
+            Assert.Fail($"no lane through {p} going {dir}");
+            return -1;
+        }
+
+        /// <summary>Park the player's car far away on a test pad so it is not in the AI cars' way.</summary>
+        IEnumerator PlayerOutOfTheWay()
+        {
+            var pad = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pad.name = "Test pad";
+            pad.transform.position = new Vector3(3000f, -0.5f, 3000f);
+            pad.transform.localScale = new Vector3(100f, 1f, 100f);
+            yield return Place(new Vector3(3000f, 0.7f, 3000f), 0f);
+        }
+
+        [UnityTest]
+        public IEnumerator Ai_traffic_spawns_on_the_lane_network()
+        {
+            Assert.AreEqual(12, spawnedTraffic, "AI cars spawned");
+            Assert.Greater(network.LaneCount, 100, "lanes generated from the roads");
+            int lights = 0, stops = 0;
+            for (int i = 0; i < network.LaneCount; i++)
+            {
+                TrafficNetwork.Lane l = network.Info(i);
+                Assert.Greater(l.next.Length, 0, $"lane {i} leads somewhere");
+                if (l.trafficLight != null) lights++;
+                if (l.stopSign) stops++;
+            }
+            Assert.AreEqual(4, lights, "the 4 approaches of the crossroad");
+            Assert.AreEqual(10, stops, "the 10 STOP lines");
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Ai_car_stops_at_red_and_goes_on_green()
+        {
+            Time.timeScale = 5f;
+            yield return PlayerOutOfTheWay();
+            TrafficLight light = NorthboundLight();
+            int lane = LaneThrough(new Vector2(2f, -50f), Vector2.up);
+            Assert.AreSame(light, network.Info(lane).trafficLight);
+            float stopAt = network.Info(lane).stopAt;
+
+            float guard = 0f;
+            while (!(light.Color == LightColor.Red && light.TimeInColor < 1f) && guard < 60f)
+            { guard += Time.fixedDeltaTime; yield return new WaitForFixedUpdate(); }
+            Assert.AreEqual(LightColor.Red, light.Color);
+
+            AICar ai = SpawnAI(lane, stopAt - 50f, 50f);
+            float maxFront = float.NegativeInfinity, stoppedFor = 0f;
+            while (light.Color == LightColor.Red)
+            {
+                if (ai.Lane == lane) maxFront = Mathf.Max(maxFront, ai.DistanceAlong + ai.HalfLength);
+                if (ai.Speed < 0.1f) stoppedFor += Time.fixedDeltaTime;
+                yield return new WaitForFixedUpdate();
+            }
+            Debug.Log($"TRAFFICTEST red: front stopped {stopAt - maxFront:F2} m before the line, stopped {stoppedFor:F1} s");
+            Assert.AreEqual(lane, ai.Lane, "still waiting on its lane");
+            Assert.LessOrEqual(maxFront, stopAt + 0.2f, "never crossed the line on red");
+            Assert.Less(stopAt - maxFront, 4f, "stopped close to the line");
+            Assert.Greater(stoppedFor, 2f, "waited for the green");
+
+            guard = 0f;
+            while (ai.Lane == lane && guard < 8f) { guard += Time.fixedDeltaTime; yield return new WaitForFixedUpdate(); }
+            Assert.AreNotEqual(lane, ai.Lane, "drove on when the light turned green");
+            Object.Destroy(ai.gameObject);
+        }
+
+        [UnityTest]
+        public IEnumerator Ai_car_makes_a_full_stop_at_a_stop_sign()
+        {
+            Time.timeScale = 5f;
+            yield return PlayerOutOfTheWay();
+            int lane = LaneThrough(new Vector2(82f, -50f), Vector2.up);          // Market Street northbound
+            Assert.IsTrue(network.Info(lane).stopSign);
+            float stopAt = network.Info(lane).stopAt;
+            AICar ai = SpawnAI(lane, stopAt - 35f, 30f);
+
+            float stillNearLine = 0f, guard = 0f, firstOverLine = -1f;
+            while (ai.Lane == lane && guard < 20f)
+            {
+                float front = ai.DistanceAlong + ai.HalfLength;
+                if (ai.Speed < 0.3f && stopAt - front < 3f) stillNearLine += Time.fixedDeltaTime;
+                if (front > stopAt + 0.3f && firstOverLine < 0f) firstOverLine = stillNearLine;
+                guard += Time.fixedDeltaTime;
+                yield return new WaitForFixedUpdate();
+            }
+            if (firstOverLine < 0f) firstOverLine = stillNearLine;
+            Debug.Log($"TRAFFICTEST stop sign: stood {firstOverLine:F2} s at the line before crossing");
+            Assert.AreNotEqual(lane, ai.Lane, "went on after the stop");
+            Assert.GreaterOrEqual(firstOverLine, 1f, "stood still at the line for at least 1 s before crossing it");
+            Object.Destroy(ai.gameObject);
+        }
+
+        [UnityTest]
+        public IEnumerator Ai_car_keeps_its_distance_and_never_hits_the_stopped_player()
+        {
+            Time.timeScale = 5f;
+            yield return Place(new Vector3(-40f, 0.7f, -2f), 90f);     // Boulevard eastbound, standing still
+            Vector3 playerStart = car.Position;
+            int lane = LaneThrough(new Vector2(-100f, -2f), Vector2.right);
+            AICar ai = SpawnAI(lane, 8f, 60f);                          // 60 km/h, 70 m behind the player
+
+            float minGap = float.PositiveInfinity;
+            for (float t = 0f; t < 12f; t += Time.fixedDeltaTime)
+            {
+                float gap = (car.Position.x - 2.2f) - (ai.transform.position.x + ai.HalfLength);
+                minGap = Mathf.Min(minGap, gap);
+                yield return new WaitForFixedUpdate();
+            }
+            Debug.Log($"TRAFFICTEST queue: closest gap {minGap:F2} m, waiting for '{ai.WaitingFor}'");
+            Assert.Less(ai.Speed, 0.1f, "stopped behind the player");
+            Assert.That(minGap, Is.InRange(1f, 5f), "stopped a safe car-gap behind");
+            Assert.AreEqual("player's car", ai.WaitingFor);
+            Assert.AreEqual(0, Count(CollisionRule.RuleName), "no collision");
+            Assert.Less(Vector3.Distance(playerStart, car.Position), 0.3f, "the player was not pushed");
+            Object.Destroy(ai.gameObject);
+        }
+
+        [UnityTest]
+        public IEnumerator Ai_traffic_drives_through_town_for_two_minutes_without_a_crash()
+        {
+            Time.timeScale = 6f;
+            yield return PlayerOutOfTheWay();
+            var cars = new System.Collections.Generic.List<AICar>();
+            var placed = new System.Collections.Generic.List<Vector3>();
+            for (int i = 0; i < network.LaneCount && cars.Count < 12; i += 3)
+            {
+                TrafficNetwork.Lane l = network.Info(i);
+                float len = network.Path(i).Length;
+                if (l.junction >= 0 || l.turn != 0 || len < 30f) continue;
+                Vector3 p = network.PointOn(i, len * 0.4f, out _);
+                if (placed.Any(q => Vector3.Distance(p, q) < 25f)) continue;
+                placed.Add(p);
+                cars.Add(SpawnAI(i, len * 0.4f, 30f, seed: 100 + i));
+            }
+            Assert.AreEqual(12, cars.Count);
+
+            var travelled = new float[cars.Count];
+            var last = cars.Select(c => c.transform.position).ToArray();
+            var boxes = cars.Select(c => c.GetComponent<BoxCollider>()).ToArray();
+            int crashes = 0, junctionEntries = 0;
+            var lastLane = cars.Select(c => c.Lane).ToArray();
+            float worstWait = 0f;
+            string crashInfo = "";
+            for (float t = 0f; t < 120f; t += Time.fixedDeltaTime)
+            {
+                yield return new WaitForFixedUpdate();
+                for (int i = 0; i < cars.Count; i++)
+                {
+                    travelled[i] += Vector3.Distance(last[i], cars[i].transform.position);
+                    last[i] = cars[i].transform.position;
+                    worstWait = Mathf.Max(worstWait, cars[i].WaitingSeconds);
+                    if (cars[i].Lane != lastLane[i] && network.Info(cars[i].Lane).junction >= 0 && network.Info(lastLane[i]).junction < 0)
+                        junctionEntries++;
+                    lastLane[i] = cars[i].Lane;
+                    for (int k = i + 1; k < cars.Count; k++)
+                    {
+                        if (!boxes[i].bounds.Intersects(boxes[k].bounds)) continue;
+                        if (Physics.ComputePenetration(boxes[i], boxes[i].transform.position, boxes[i].transform.rotation,
+                                                       boxes[k], boxes[k].transform.position, boxes[k].transform.rotation, out _, out float depth)
+                            && depth > 0.05f)
+                        {
+                            crashes++;
+                            crashInfo = $"{cars[i].name} and {cars[k].name} at {cars[i].transform.position} (t={t:F1})";
+                        }
+                    }
+                }
+            }
+            int moving = travelled.Count(d => d > 150f);
+            Debug.Log($"TRAFFICTEST town: {moving}/12 cars drove > 150 m (min {travelled.Min():F0} m, max {travelled.Max():F0} m), " +
+                      $"{junctionEntries} junction entries, worst wait {worstWait:F1} s, crashes {crashes} {crashInfo}");
+            Assert.AreEqual(0, crashes, "AI cars overlapped: " + crashInfo);
+            Assert.GreaterOrEqual(moving, 10, "traffic flows");
+            Assert.Greater(junctionEntries, 20, "cars cross junctions");
+            foreach (AICar c in cars) Object.Destroy(c.gameObject);
+        }
+
+        static void SaveCameraShot(Vector3 from, Vector3 lookAt, string file)
+        {
+            var camGo = new GameObject("Screenshot camera");
+            var cam = camGo.AddComponent<Camera>();
+            cam.fieldOfView = 50f;
+            cam.cullingMask = ~(1 << LayerMask.NameToLayer("Minimap") | 1 << LayerMask.NameToLayer("Zones") | 1 << 5);
+            camGo.transform.position = from;
+            camGo.transform.LookAt(lookAt);
+            var rt = new RenderTexture(1920, 1080, 24);
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(1920, 1080, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, 1920, 1080), 0, 0);
+            tex.Apply();
+            RenderTexture.active = null;
+            cam.targetTexture = null;
+            string dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "Screenshots"));
+            if (System.IO.Directory.Exists(dir)) System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, file), tex.EncodeToPNG());
+            Object.Destroy(tex);
+            rt.Release();
+            Object.Destroy(camGo);
+        }
+
+        [UnityTest]
+        public IEnumerator Traffic_screenshots()
+        {
+            Time.timeScale = 4f;
+            yield return Place(new Vector3(2f, 0.7f, -45f), 0f);       // Avenue northbound, crossroad ahead
+            TrafficLight light = NorthboundLight();
+            float guard = 0f;
+            while (!(light.Color == LightColor.Red && light.TimeInColor < 1f) && guard < 60f)
+            { guard += Time.fixedDeltaTime; yield return new WaitForFixedUpdate(); }
+            int north = LaneThrough(new Vector2(2f, -50f), Vector2.up);
+            float stopAt = network.Info(north).stopAt;
+            var cars = new System.Collections.Generic.List<AICar>
+            {
+                SpawnAI(north, stopAt - 14f, 30f, 1),
+                SpawnAI(north, stopAt - 24f, 30f, 2),
+                SpawnAI(LaneThrough(new Vector2(-30f, -2f), Vector2.right), 70f, 40f, 3),
+                SpawnAI(LaneThrough(new Vector2(30f, 2f), Vector2.left), 50f, 40f, 4),
+                SpawnAI(LaneThrough(new Vector2(-2f, 40f), Vector2.down), 60f, 40f, 5),
+                SpawnAI(LaneThrough(new Vector2(-60f, 2f), Vector2.left), 20f, 40f, 6),
+            };
+            yield return Simulate(6f);
+            SaveHudScreenshot("23_traffic_queue_at_red.png");
+            SaveCameraShot(new Vector3(0f, 24f, -42f), new Vector3(0f, 0f, -4f), "24_traffic_crossroad.png");
+            foreach (AICar c in cars) Object.Destroy(c.gameObject);
         }
     }
 }

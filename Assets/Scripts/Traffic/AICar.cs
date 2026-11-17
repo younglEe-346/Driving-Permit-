@@ -1,0 +1,474 @@
+using System.Collections.Generic;
+using DrivingPermit.Rules;
+using UnityEngine;
+
+/// <summary>
+/// One AI car. It drives along the lanes of the TrafficNetwork by distance (a kinematic body:
+/// no wheel physics, so 12 of them cost almost nothing) and decides its speed every physics step
+/// with the Intelligent Driver Model (FollowingModel). The nearest of these is its "obstacle":
+///   * the AI car ahead on its route (exact, from the network's lane registry),
+///   * the player's car or a pedestrian on its path (an overlap test filtered against the path),
+///   * a red or amber light it can stop for, a STOP sign it has not stopped at yet,
+///   * a zebra crossing with someone on it,
+///   * a junction it may not enter yet (taken by another AI car, the player inside, or no room after it).
+/// It never drives into what is ahead: the closer and faster it closes in, the harder it brakes.
+/// </summary>
+[RequireComponent(typeof(Rigidbody))]
+public class AICar : MonoBehaviour
+{
+    [Header("Size (set by the builder from the model)")]
+    [SerializeField] float halfLength = 2.15f;
+    [SerializeField] float halfWidth = 0.9f;
+    [SerializeField] float wheelBase = 2.6f;
+
+    [Header("Driver (Intelligent Driver Model)")]
+    [SerializeField] float maxAccel = 2f;
+    [SerializeField] float comfortDecel = 3f;
+    [SerializeField] float minGap = 2.5f;
+    [SerializeField] float timeHeadway = 1.4f;
+    [SerializeField] float maxDecel = 8f;
+    [Tooltip("Each driver keeps the limit times a random factor in this range.")]
+    [SerializeField] Vector2 speedFactor = new Vector2(0.85f, 1.02f);
+    [Tooltip("Gentle deceleration used to slow down before a bend, m/s².")]
+    [SerializeField] float bendDecel = 1.5f;
+    [SerializeField] float stopSignSeconds = 1.2f;
+
+    [Header("Looking ahead")]
+    [SerializeField] float lookAheadMin = 12f;
+    [Tooltip("Layers searched for the player's car and pedestrians (not zones, not wheel colliders).")]
+    [SerializeField] LayerMask obstacleMask = ~0;
+
+    [Header("Visuals")]
+    [SerializeField] Transform[] wheels;            // FL, FR, RL, RR
+    [SerializeField] float wheelRadius = 0.33f;
+    [SerializeField] Renderer[] brakeLamps;
+    [SerializeField] Material lampOff;
+    [Tooltip("Dim red: at night.")]
+    [SerializeField] Material tailOn;
+    [SerializeField] Material brakeOn;
+    [Tooltip("Glowing headlamp glass, shown at night only.")]
+    [SerializeField] GameObject[] headlampLenses;
+    [SerializeField] GameObject[] leftIndicators;
+    [SerializeField] GameObject[] rightIndicators;
+    [Tooltip("Start indicating this many metres before a turn.")]
+    [SerializeField] float indicateMetres = 35f;
+
+    TrafficNetwork network;
+    FollowingModel driver;
+    Rigidbody body;
+    System.Random random;
+    readonly List<int> route = new List<int>(8);   // route[0] = current lane
+    int previousLane = -1;
+    float s;                 // metres along route[0], car centre
+    float speed;
+    float factor = 1f;
+    int heldJunction = -1;
+    bool stopDone;
+    float stopTimer;
+    bool committedLightStop;
+    float wheelSpin;
+    float steer;
+    bool brakeLampsLit;
+    int rearState = -1;          // 0 off, 1 tail (night), 2 brake
+    int lensState = -1;
+    int indicating;              // -1 left, 0 none, +1 right
+    float blinkTimer;
+    bool blinkLit;
+    bool initialised;
+    Quaternion[] wheelRest;
+    readonly Collider[] overlap = new Collider[32];
+    readonly Vector3[] ahead = new Vector3[24];
+    readonly Vector3[] aheadDir = new Vector3[24];
+    readonly float[] aheadDist = new float[24];
+
+    public float DistanceAlong => s;
+    public float HalfLength => halfLength;
+    public float Speed => speed;
+    public int Lane => route.Count > 0 ? route[0] : -1;
+    public Vector3 Velocity => transform.forward * speed;
+    public float Acceleration { get; private set; }
+    public float Gap { get; private set; } = float.PositiveInfinity;
+    public string WaitingFor { get; private set; } = "";
+    public float WaitingSeconds { get; private set; }
+    public bool BrakeLampsOn => brakeLampsLit;
+    public int HeldJunction => heldJunction;
+
+    void Awake()
+    {
+        body = GetComponent<Rigidbody>();
+        body.isKinematic = true;
+        body.useGravity = false;
+        body.interpolation = RigidbodyInterpolation.Interpolate;
+        driver = new FollowingModel(maxAccel, comfortDecel, minGap, timeHeadway, maxDecel);
+        if (wheels != null)
+        {
+            wheelRest = new Quaternion[wheels.Length];
+            for (int i = 0; i < wheels.Length; i++) if (wheels[i] != null) wheelRest[i] = wheels[i].localRotation;
+        }
+    }
+
+    /// <summary>Put the car on <paramref name="lane"/> at <paramref name="distance"/> metres and start driving.</summary>
+    public void Init(TrafficNetwork net, int lane, float distance, int seed, float startSpeed = 0f)
+    {
+        if (network != null) Leave();
+        network = net;
+        random = new System.Random(seed);
+        factor = Mathf.Lerp(speedFactor.x, speedFactor.y, (float)random.NextDouble());
+        route.Clear();
+        route.Add(lane);
+        previousLane = -1;
+        s = distance;
+        speed = startSpeed;
+        heldJunction = -1;
+        stopDone = false;
+        stopTimer = 0f;
+        committedLightStop = false;
+        WaitingSeconds = 0f;
+        ExtendRoute();
+        network.Enter(this, lane);
+        Pose(out Vector3 pos, out Quaternion rot);
+        transform.SetPositionAndRotation(pos, rot);
+        body.position = pos;
+        body.rotation = rot;
+        initialised = true;
+    }
+
+    void OnDisable() => Leave();
+
+    void Leave()
+    {
+        if (network == null) return;
+        network.Reservations.LeaveAll(this);
+        if (route.Count > 0) network.Exit(this, route[0]);
+        heldJunction = -1;
+    }
+
+    void FixedUpdate()
+    {
+        if (!initialised || network == null) return;
+        float dt = Time.fixedDeltaTime;
+
+        float v0 = DesiredSpeed();
+        FindObstacle(dt, out float gap, out float closing);
+        float a = driver.Acceleration(speed, v0, gap, closing);
+        if (gap < 0.15f && closing > 0f) { a = 0f; speed = 0f; }       // last-resort hard stop, never into it
+        speed = Mathf.Max(0f, speed + a * dt);
+        Acceleration = a;
+        Gap = gap;
+        WaitingSeconds = speed < 0.1f ? WaitingSeconds + dt : 0f;
+
+        s += speed * dt;
+        Advance();
+
+        Pose(out Vector3 pos, out Quaternion rot);
+        body.MovePosition(pos);
+        body.MoveRotation(rot);
+    }
+
+    void Update()
+    {
+        if (!initialised) return;
+        float dt = Time.deltaTime;
+        bool night = network.IsNight;
+        brakeLampsLit = Acceleration < -0.6f || (speed < 0.1f && Gap < 8f);
+        int rear = brakeLampsLit ? 2 : night ? 1 : 0;
+        if (rear != rearState && brakeLamps != null)
+        {
+            rearState = rear;
+            Material m = rear == 2 ? brakeOn : rear == 1 ? tailOn : lampOff;
+            if (m != null) foreach (Renderer r in brakeLamps) if (r != null) r.sharedMaterial = m;
+        }
+        int lens = night ? 1 : 0;
+        if (lens != lensState) { lensState = lens; SetAll(headlampLenses, night); }
+        Indicate(dt);
+        AnimateWheels(dt);
+    }
+
+    /// <summary>Blink towards the next turn on the route when it is close (or while turning).</summary>
+    void Indicate(float dt)
+    {
+        int want = 0;
+        float toStart = -s;
+        for (int i = 0; i < route.Count && toStart < indicateMetres; i++)
+        {
+            int turn = network.Info(route[i]).turn;
+            if (turn != 0) { want = turn; break; }
+            if (i == 0 && network.Info(route[i]).junction >= 0) break;   // crossing straight: nothing to show
+            toStart += network.Path(route[i]).Length;
+        }
+        if (want != indicating) { indicating = want; blinkTimer = 0f; blinkLit = want != 0; ApplyIndicators(); }
+        if (indicating == 0) return;
+        blinkTimer += dt;
+        if (blinkTimer < 1f / 3f) return;     // 1.5 blinks per second
+        blinkTimer -= 1f / 3f;
+        blinkLit = !blinkLit;
+        ApplyIndicators();
+    }
+
+    void ApplyIndicators()
+    {
+        SetAll(leftIndicators, blinkLit && indicating < 0);
+        SetAll(rightIndicators, blinkLit && indicating > 0);
+    }
+
+    static void SetAll(GameObject[] objects, bool on)
+    {
+        if (objects == null) return;
+        foreach (GameObject o in objects) if (o != null && o.activeSelf != on) o.SetActive(on);
+    }
+
+    public int Indicating => indicating;
+
+    // ------------------------------------------------------------------ route
+
+    void ExtendRoute()
+    {
+        // Always know the lanes up to the first ordinary lane after a junction (to check there is room).
+        for (int guard = 0; guard < 16 && (route.Count < 3 || network.Info(route[route.Count - 1]).junction >= 0); guard++)
+        {
+            int[] next = network.Info(route[route.Count - 1]).next;
+            if (next == null || next.Length == 0) break;
+            route.Add(next[random.Next(next.Length)]);
+        }
+    }
+
+    void Advance()
+    {
+        while (route.Count > 1 && s > network.Path(route[0]).Length)
+        {
+            s -= network.Path(route[0]).Length;
+            network.Exit(this, route[0]);
+            previousLane = route[0];
+            route.RemoveAt(0);
+            network.Enter(this, route[0]);
+            stopDone = false;
+            stopTimer = 0f;
+            committedLightStop = false;
+            if (heldJunction >= 0 && network.Info(route[0]).junction != heldJunction)
+            {
+                network.Reservations.Leave(heldJunction, this);
+                heldJunction = -1;
+            }
+            ExtendRoute();
+        }
+        if (route.Count == 1) s = Mathf.Min(s, network.Path(route[0]).Length);   // dead end without a way on
+    }
+
+    /// <summary>Point and direction <paramref name="offset"/> metres from the car centre along its route.</summary>
+    Vector3 RoutePoint(float offset, out Vector3 dir)
+    {
+        float d = s + offset;
+        if (d < 0f && previousLane >= 0)
+        {
+            float len = network.Path(previousLane).Length;
+            return network.PointOn(previousLane, len + d, out dir);
+        }
+        for (int i = 0; i < route.Count; i++)
+        {
+            float len = network.Path(route[i]).Length;
+            if (d <= len || i == route.Count - 1) return network.PointOn(route[i], d, out dir);
+            d -= len;
+        }
+        dir = transform.forward;
+        return transform.position;
+    }
+
+    void Pose(out Vector3 pos, out Quaternion rot)
+    {
+        Vector3 front = RoutePoint(wheelBase * 0.5f, out _);
+        Vector3 rear = RoutePoint(-wheelBase * 0.5f, out Vector3 rearDir);
+        Vector3 heading = front - rear;
+        if (heading.sqrMagnitude < 0.01f) heading = rearDir;
+        pos = (front + rear) * 0.5f;
+        rot = Quaternion.LookRotation(heading.normalized, Vector3.up);
+    }
+
+    // ------------------------------------------------------------------ speed choice
+
+    float DesiredSpeed()
+    {
+        float v0 = network.Info(route[0]).speedKmh / 3.6f * factor;
+        float toEnd = network.Path(route[0]).Length - s;
+        for (int i = 1; i < route.Count && i < 4; i++)
+        {
+            // Slow down in time for a slower lane ahead (a bend): v² = vNext² + 2·b·d.
+            float vNext = network.Info(route[i]).speedKmh / 3.6f * factor;
+            v0 = Mathf.Min(v0, Mathf.Sqrt(vNext * vNext + 2f * bendDecel * Mathf.Max(0f, toEnd - halfLength)));
+            toEnd += network.Path(route[i]).Length;
+        }
+        return v0;
+    }
+
+    float bestGap, bestClosing;
+    string bestWhy;
+
+    void Consider(float g, float otherSpeed, string what)
+    {
+        if (g < bestGap) { bestGap = g; bestClosing = speed - otherSpeed; bestWhy = what; }
+    }
+
+    void FindObstacle(float dt, out float gap, out float closing)
+    {
+        float front = s + halfLength;
+        bestGap = float.PositiveInfinity;
+        bestClosing = 0f;
+        bestWhy = "";
+
+        // 1. AI cars ahead on the route (exact) and occupied zebra crossings.
+        float offset = 0f;     // distance from the start of route[0] to the start of route[i]
+        for (int i = 0; i < route.Count && i < 4; i++)
+        {
+            int lane = route[i];
+            foreach (AICar c in network.CarsOn(lane))
+            {
+                if (c == this || (i == 0 && c.s <= s)) continue;
+                Consider(offset + c.s - c.halfLength - front, c.speed, "car ahead");
+            }
+            foreach (var (zebra, zs) in network.ZebrasOn(lane))
+            {
+                float g = offset + zs - front;
+                if (zebra.IsOccupied && g > -0.5f) Consider(g, 0f, "pedestrian on the crossing");
+            }
+            offset += network.Path(lane).Length;
+            if (offset - front > 80f) break;
+        }
+
+        // 2. Stop line at the end of this lane: traffic light or STOP sign.
+        TrafficNetwork.Lane info = network.Info(route[0]);
+        float toLine = info.stopAt - front;
+        bool lineBlocks = false;
+        string lineWhy = "";
+        if (info.trafficLight != null && toLine > -0.5f)
+        {
+            LightColor color = info.trafficLight.Color;
+            if (color == LightColor.Green) committedLightStop = false;
+            else if (committedLightStop || driver.StopsFor(color, toLine, speed)) committedLightStop = true;
+            if (committedLightStop)
+            {
+                lineBlocks = true;
+                lineWhy = color == LightColor.Red ? "red light" : "amber light";
+                Consider(toLine + minGap - 0.5f, 0f, lineWhy);
+            }
+        }
+        if (info.stopSign && !stopDone && toLine > -1f)
+        {
+            lineBlocks = true;
+            lineWhy = "STOP sign";
+            Consider(toLine + minGap - 0.4f, 0f, lineWhy);
+            if (toLine < 2.5f && speed < 0.3f)
+            {
+                stopTimer += dt;
+                if (stopTimer >= stopSignSeconds) stopDone = true;
+            }
+        }
+
+        // 3. The junction after this lane: enter only when it is ours.
+        if (route.Count > 1)
+        {
+            int j = network.Info(route[1]).junction;
+            float toEnd = network.Path(route[0]).Length - front;
+            if (j >= 0 && j != heldJunction && toEnd < Mathf.Max(15f, driver.ComfortStopDistance(speed) + 8f))
+            {
+                string wait = null;
+                if (lineBlocks) wait = lineWhy;
+                else if (network.PlayerInJunction(j)) wait = "player in the junction";
+                else if (!network.Reservations.IsFree(j)) wait = "junction busy";
+                else if (!RoomAfter(j)) wait = "no room after the junction";
+                if (wait == null && network.Reservations.TryEnter(j, this)) heldJunction = j;
+                else Consider(toEnd + minGap - 0.5f, 0f, wait ?? "junction busy");
+            }
+        }
+
+        // 4. The player's car and pedestrians on the path ahead.
+        LookForBodies();
+
+        gap = bestGap;
+        closing = bestClosing;
+        WaitingFor = bestWhy;
+    }
+
+    bool RoomAfter(int junction)
+    {
+        for (int i = 1; i < route.Count; i++)
+        {
+            int lane = route[i];
+            if (network.Info(lane).junction == junction) continue;
+            return network.HasRoomAtStart(lane, 2f * halfLength + minGap + 1f, this);
+        }
+        return true;
+    }
+
+    void LookForBodies()
+    {
+        float look = Mathf.Max(lookAheadMin, speed * 2.5f + 6f);
+        int samples = Mathf.Min(ahead.Length, Mathf.CeilToInt(look / 1.5f) + 1);
+        float step = look / (samples - 1);
+        for (int k = 0; k < samples; k++)
+        {
+            ahead[k] = RoutePoint(halfLength + k * step, out aheadDir[k]);
+            aheadDist[k] = k * step;
+        }
+
+        Vector3 mid = (ahead[0] + ahead[samples - 1]) * 0.5f;
+        float radius = look * 0.5f + 3f;
+        int n = Physics.OverlapSphereNonAlloc(mid, radius, overlap, obstacleMask, QueryTriggerInteraction.Ignore);
+        for (int h = 0; h < n; h++)
+        {
+            Collider col = overlap[h];
+            Rigidbody rb = col.attachedRigidbody;
+            if (rb == null || rb == body) continue;
+
+            float otherSpeed;
+            string what;
+            if (rb.TryGetComponent(out AICar _)) continue;             // AI cars: the lane registry is exact
+            if (rb.TryGetComponent(out CarState _)) { what = "player's car"; otherSpeed = 0f; }
+            else if (rb.GetComponent<Civilian>() != null || rb.GetComponentInParent<Pedestrian>() != null) { what = "pedestrian"; otherSpeed = 0f; }
+            else continue;
+
+            for (int k = 0; k < samples; k++)
+            {
+                Vector3 p = ahead[k];
+                Vector3 q = col.ClosestPoint(p + Vector3.up * 0.3f);
+                Vector3 d = q - p;
+                d.y = 0f;
+                float along = Vector3.Dot(d, aheadDir[k]);
+                float side = (d - aheadDir[k] * along).magnitude;
+                if (side > halfWidth + 0.4f || along > step) continue;
+                if (along < (k == 0 ? -0.5f : -step)) break;            // beside or behind the nose: not in the way
+                if (what == "player's car") otherSpeed = Vector3.Dot(rb.linearVelocity, aheadDir[k]);
+                Consider(Mathf.Max(0f, aheadDist[k] + along), otherSpeed, what);
+                break;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ visuals
+
+    void AnimateWheels(float dt)
+    {
+        if (wheels == null || wheelRest == null) return;
+        wheelSpin = (wheelSpin + speed * dt / Mathf.Max(0.05f, wheelRadius) * Mathf.Rad2Deg) % 360f;
+        RoutePoint(wheelBase * 0.5f + 1.5f, out Vector3 dirAhead);
+        float target = Mathf.Clamp(Vector3.SignedAngle(transform.forward, dirAhead, Vector3.up) * 1.5f, -35f, 35f);
+        steer = Mathf.MoveTowards(steer, target, 90f * dt);
+        for (int i = 0; i < wheels.Length; i++)
+        {
+            if (wheels[i] == null) continue;
+            Quaternion turn = i < 2 ? Quaternion.Euler(0f, steer, 0f) : Quaternion.identity;
+            wheels[i].localRotation = turn * wheelRest[i] * Quaternion.Euler(wheelSpin, 0f, 0f);
+        }
+    }
+
+#if UNITY_EDITOR
+    void OnDrawGizmosSelected()
+    {
+        if (!initialised) return;
+        Gizmos.color = Color.magenta;
+        for (int k = 0; k < ahead.Length; k++)
+        {
+            if (k > 0 && aheadDist[k] <= 0f) break;
+            Gizmos.DrawWireSphere(ahead[k], 0.3f);
+        }
+    }
+#endif
+}

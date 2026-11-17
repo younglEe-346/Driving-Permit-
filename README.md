@@ -57,7 +57,7 @@ F8 = time of day +3 h (go to night), F9 = graphics HIGH / LOW (post-processing, 
 | StopSign | No full stop (under 0.5 km/h) in the 12 m before the line when the nose touches the line: Serious. |
 | RedLight | Crossing on red: Serious. Amber that started less than 2.5 s ago: allowed. Later amber: Minor. |
 | Indicator | Turning at a junction without the matching indicator (checked when the turn starts, 15 deg): Minor. Leaving the roundabout without the right indicator: Minor. Indicator still on 3 s after leaving a junction: Minor. |
-| Collision | Touch under 8 km/h: Minor. Impact at 8 km/h or more, or any pedestrian: Serious. One fault per object per 2 s. |
+| Collision | Touch under 8 km/h: Minor. Impact at 8 km/h or more, or any pedestrian: Serious. One fault per object per 2 s. No fault when your car is standing still or an AI car drives into you. |
 | Pedestrian | Driving onto the zebra crossing while the pedestrian is on it: Serious. |
 | ParkingTest | Failed reverse parking (not fully inside, more than 10 deg off, drove in forwards, or a cone touched): Minor. |
 | Decision | FAIL with 1 Serious fault, or with 5 or more Minor faults. Otherwise PASS. |
@@ -102,12 +102,13 @@ MonoBehaviour, so they can be tested without Play. Unity scripts live in the
 | Rules | Severity, TurnSignal, LightColor, ZoneKind, Fault, DrivingSnapshot, IRule, RuleBase, SpeedLimitRule, SpeedZoneTracker, StopSignRule, RedLightRule, IndicatorRule, CollisionRule, PedestrianRule, ParkingJudge, ParkingTestRule, TrafficLightCycle, ExamPolicy, ExamDecision, ExamReport, Examiner, ReportFormatter |
 | Core | Guard (fail loudly on missing references) |
 | Car | CarInput, CarController, WheelVisuals, CarState, TurnSignals, IndicatorBlinker, Horn, Headlights, RoadSensor, CarCollisionReporter |
+| Traffic | TrafficNetwork, AICar, TrafficSpawner (pure rules: FollowingModel, JunctionReservations, LanePath) |
 | World | RoadMarker, SpeedZone, StopApproach, StopLine, TrafficLight, TrafficLightView, TrafficLightLine, TurnZone, ZebraCrossing, Pedestrian, ParkingBay, Cone |
 | Exam | ExamRunner, SpeedLimitChecker, StopSignChecker, RedLightChecker, IndicatorChecker, CollisionChecker, PedestrianChecker, ParkingChecker, ExamFlow, ReportFileWriter |
 | UI | SpeedDisplay, SpeedLimitDisplay, CarStatusDisplay, FaultToast, ExamStatusDisplay, ReportScreen, FaultMapView, DebugHud |
 | DebugTools | SessionInput, FrameRateSwitcher, DebugTeleporter |
 | CameraRig | CameraFollow |
-| Editor | TownBuilder, TownSnapshots |
+| Editor | TownBuilder, TownSnapshots, TrafficBuilder |
 
 ## Testing points
 
@@ -135,6 +136,7 @@ PlayMode removes the wandering civilians after counting them, so exam tests stay
 | Car physics | Low centre of mass + anti-roll bars (`VehicleStability`), steering lock 32 deg at 10 km/h down to 6 deg at 80 (`SteeringLimit`), ABS on every wheel (`AbsChannel`) | a few raycasts per wheel (WheelCollider) |
 | Minimap + satnav | Round heading-up minimap (top-right), blue exam-route line, turn-by-turn panel: arrow, distance, what to do (`RouteGuide`, `RouteNavigator`, `Minimap`, `RouteInstructionDisplay`). Off-route warning. Route = the suggested exam route below | 1 camera at 256 px, no shadows / post-FX; every other frame on LOW |
 | Car lights | Headlights (L), tail lights with headlights, brake lights, reverse lights (`TailLights`) | material swap only on change |
+| AI traffic | 12 cars in 6 colours (no school sign) on a lane network generated from the roads: 137 one-way lanes, curved turns, an anticlockwise roundabout ring, U-turns at dead ends (`TrafficBuilder`, `TrafficNetwork`). Each car (`AICar`) uses the Intelligent Driver Model (`FollowingModel`): keeps a time gap to the car ahead, stops at red (and at amber when it can), makes a 1 s full stop at STOP signs, gives way at occupied zebras, stops for the player's car and pedestrians on its path, takes one junction at a time (`JunctionReservations`), slows before bends, indicates before turns, brake lights, lamps at night. Being hit while standing still, or by an AI car, is not your fault | kinematic bodies (no wheel physics), 1 overlap query per car per step, no per-frame allocations |
 | Bigger town | South Road, Market Street (30, school zone), Mill Street (40), East/West Streets extended, 8 new STOPs, 2 new zebras, 7 new turn zones | static, batched |
 | Buildings | Generated meshes with real window bays, shop fronts, doors, floor bands, parapets, rooftop units; one 256x128 facade atlas | 4 materials total |
 | Day / night | `DayClock` (pure C#) + `DayNightCycle`: 24 real minutes per day, sun/moon, sky, ambient, fog. F8 skips 3 h | 1 directional light |
