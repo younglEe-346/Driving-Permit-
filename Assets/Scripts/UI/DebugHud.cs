@@ -14,6 +14,9 @@ public class DebugHud : MonoBehaviour
     [SerializeField] DayNightCycle dayNight;
     [Tooltip("Optional: shows HIGH / LOW graphics.")]
     [SerializeField] GraphicsToggle graphics;
+    [Tooltip("Optional: shows ABS, steering lock and body roll.")]
+    [SerializeField] CarController controller;
+    [SerializeField] VehicleStability stability;
     [SerializeField] float refreshSeconds = 0.25f;
 
     float tripStartOdo;
@@ -65,5 +68,8 @@ public class DebugHud : MonoBehaviour
             label.text += $"\nTIME [F8] {h:00}:{m:00} {(dayNight.IsNight ? "NIGHT" : "DAY")}";
         }
         if (graphics != null) label.text += $"   GFX [F9] {(graphics.IsHigh ? "HIGH" : "LOW")}";
+        if (controller != null)
+            label.text += $"\nSTEER max {controller.SteerLimit:0} deg   ABS {(controller.AbsActive ? "<color=#ffb000>ACTIVE</color>" : "ready")} ({controller.AbsPulses})";
+        if (stability != null) label.text += $"   ROLL {stability.RollDegrees:0.0} deg";
     }
 }

@@ -1,9 +1,12 @@
+using DrivingPermit.Rules;
 using UnityEngine;
 
 /// <summary>
 /// Drives the car through its four WheelColliders: motor torque, brakes, handbrake, steering.
 /// Reads input from CarInput; all physics runs in FixedUpdate (frame-rate proof).
 /// S / brake pedal: brakes while moving forward, reverses once (almost) stopped.
+/// Steering lock shrinks with speed (<see cref="SteeringLimit"/>); every wheel has ABS
+/// (<see cref="AbsChannel"/>). Centre of mass and anti-roll bars: <see cref="VehicleStability"/>.
 /// </summary>
 [RequireComponent(typeof(Rigidbody))]
 public class CarController : MonoBehaviour
@@ -24,24 +27,42 @@ public class CarController : MonoBehaviour
     [SerializeField] float directionSwitchKmh = 1f;
 
     [Header("Brakes")]
+    [Tooltip("Front wheel brake torque at full pedal (N·m).")]
     [SerializeField] float brakeTorque = 1500f;
+    [Tooltip("Rear brakes = front x this. Real cars brake more at the front (about 0.6).")]
+    [Range(0.2f, 1f)] [SerializeField] float rearBrakeBias = 0.6f;
     [SerializeField] float idleBrakeTorque = 150f;
     [SerializeField] float handbrakeTorque = 3000f;
 
-    [Header("Steering")]
-    [SerializeField] float maxSteerAngle = 30f;
-    [SerializeField] float minSteerAngle = 8f;
-    [SerializeField] float steerSpeed = 120f;      // degrees per second
-    [SerializeField] float highSpeedKmh = 100f;    // speed at which steering reaches minSteerAngle
+    [Header("ABS")]
+    [SerializeField] bool absEnabled = true;
+    [Tooltip("Rolling slip (WheelHit.forwardSlip) above which the wheel is about to lock.")]
+    [SerializeField] float absSlipLimit = 0.3f;
+    [Tooltip("How long one release lasts (s).")]
+    [SerializeField] float absReleaseSeconds = 0.06f;
+    [Tooltip("Brake kept during a release, 0..1.")]
+    [Range(0f, 1f)] [SerializeField] float absReleaseFraction = 0.3f;
+    [Tooltip("Below this speed ABS is off, so the car can stop and hold.")]
+    [SerializeField] float absMinKmh = 6f;
 
-    [Header("Stability")]
-    [SerializeField] Vector3 centerOfMass = new Vector3(0f, -0.2f, 0f);
+    [Header("Steering (speed-dependent)")]
+    [Tooltip("Full lock (deg) up to lowSpeedKmh.")]
+    [SerializeField] float maxSteerAngle = 32f;
+    [Tooltip("Lock (deg) at highSpeedKmh and above.")]
+    [SerializeField] float minSteerAngle = 6f;
+    [SerializeField] float lowSpeedKmh = 10f;
+    [SerializeField] float highSpeedKmh = 80f;
+    [Tooltip("How fast the wheels turn, degrees per second.")]
+    [SerializeField] float steerSpeed = 120f;
 
     const float Deadzone = 0.05f;
     const float MsToKmh = 3.6f;
 
     Rigidbody rb;
     float steerAngle;
+    SteeringLimit steering;
+    WheelCollider[] all;
+    AbsChannel[] abs;
 
     /// <summary>True while the foot brake slows the car (brake lamps). The handbrake does not count.</summary>
     public bool IsBraking { get; private set; }
@@ -52,17 +73,30 @@ public class CarController : MonoBehaviour
     /// <summary>How hard the engine pushes, 0..1 (engine sound).</summary>
     public float EngineLoad { get; private set; }
 
+    /// <summary>True while ABS is releasing at least one wheel (HUD lamp).</summary>
+    public bool AbsActive { get; private set; }
+
+    /// <summary>ABS releases since the start, all wheels.</summary>
+    public int AbsPulses { get { int n = 0; if (abs != null) foreach (AbsChannel c in abs) n += c.Pulses; return n; } }
+
+    /// <summary>Steering lock allowed right now (degrees).</summary>
+    public float SteerLimit { get; private set; }
+
     void Awake()
     {
         rb = GetComponent<Rigidbody>();
-        rb.centerOfMass = centerOfMass;
 
         bool ok = Guard.Assigned(this, input, nameof(input))
                 & Guard.Assigned(this, wheelFL, nameof(wheelFL))
                 & Guard.Assigned(this, wheelFR, nameof(wheelFR))
                 & Guard.Assigned(this, wheelRL, nameof(wheelRL))
                 & Guard.Assigned(this, wheelRR, nameof(wheelRR));
-        if (!ok) enabled = false;
+        if (!ok) { enabled = false; return; }
+
+        steering = new SteeringLimit(lowSpeedKmh, highSpeedKmh, maxSteerAngle, minSteerAngle);
+        all = new[] { wheelFL, wheelFR, wheelRL, wheelRR };
+        abs = new AbsChannel[4];
+        for (int i = 0; i < 4; i++) abs[i] = new AbsChannel(absSlipLimit, absReleaseSeconds, absReleaseFraction, absMinKmh);
     }
 
     void FixedUpdate()
@@ -74,8 +108,8 @@ public class CarController : MonoBehaviour
 
     void ApplySteering(float speedKmh)
     {
-        float t = Mathf.InverseLerp(0f, highSpeedKmh, speedKmh);
-        float limit = Mathf.Lerp(maxSteerAngle, minSteerAngle, t);
+        float limit = steering.MaxAngle(speedKmh);
+        SteerLimit = limit;
         float target = Mathf.Clamp(input.Steer, -1f, 1f) * limit;
         steerAngle = Mathf.MoveTowards(steerAngle, target, steerSpeed * Time.fixedDeltaTime);
 
@@ -116,10 +150,25 @@ public class CarController : MonoBehaviour
         wheelRL.motorTorque = drive;
         wheelRR.motorTorque = drive;
 
-        float rearBrake = input.Handbrake ? Mathf.Max(brake, handbrakeTorque) : brake;
-        wheelFL.brakeTorque = brake;
-        wheelFR.brakeTorque = brake;
-        wheelRL.brakeTorque = rearBrake;
-        wheelRR.brakeTorque = rearBrake;
+        float rear = footBrake ? brake * rearBrakeBias : brake;
+        float speed = Mathf.Abs(forwardKmh);
+        float dt = Time.fixedDeltaTime;
+        bool releasing = false;
+        for (int i = 0; i < 4; i++)
+        {
+            float wanted = i < 2 ? brake : rear;
+            if (absEnabled)
+            {
+                // Called every step (0 when not braking) so a pulse never carries over to the next stop.
+                float slip = all[i].GetGroundHit(out WheelHit hit) ? hit.forwardSlip : 0f;
+                float limited = abs[i].Torque(footBrake ? wanted : 0f, slip, speed, dt);
+                if (footBrake) wanted = limited;
+                releasing |= abs[i].Active;
+            }
+            // The handbrake locks the rear wheels on purpose: no ABS on it.
+            if (i >= 2 && input.Handbrake) wanted = Mathf.Max(wanted, handbrakeTorque);
+            all[i].brakeTorque = wanted;
+        }
+        AbsActive = releasing;
     }
 }

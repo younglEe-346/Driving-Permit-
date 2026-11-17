@@ -113,6 +113,101 @@ namespace DrivingPermit.Tests
 
         // ---------------------------------------------------------------- tests
 
+        // ---------------------------------------------------------------- Step 1: physics, anti-flip, ABS
+
+        /// <summary>A big flat pad far from the town, so nothing gets in the way at speed.</summary>
+        IEnumerator OnTestPad(Vector3 start, float kmh)
+        {
+            var pad = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pad.name = "Test pad";
+            pad.transform.position = new Vector3(3000f, -0.5f, 3000f);
+            pad.transform.localScale = new Vector3(1200f, 1f, 1200f);
+            yield return Place(start, 0f);
+            // Hold the start speed for a few physics steps so CarState and the wheels catch up.
+            for (int i = 0; i < 5; i++)
+            {
+                Hold(kmh);
+                foreach (WheelCollider w in car.GetComponentsInChildren<WheelCollider>()) w.brakeTorque = 0f;
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.Greater(car.SpeedKmh, kmh - 5f, "start speed reached");
+            controller.enabled = true;
+        }
+
+        Keyboard VirtualKeyboard(out InputSettings previous)
+        {
+            previous = InputSystem.settings;
+            var settings = ScriptableObject.CreateInstance<InputSettings>();
+            settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.settings = settings;
+            return InputSystem.AddDevice<Keyboard>();
+        }
+
+        [UnityTest]
+        public IEnumerator Full_lock_turn_at_90_kmh_does_not_flip_the_car()
+        {
+            var stability = car.GetComponent<VehicleStability>();
+            Assert.IsNotNull(stability, "VehicleStability on the car");
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnTestPad(new Vector3(3000f, 0.7f, 2600f), 90f);
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.W, Key.D));
+                float maxRoll = 0f, minUp = 1f, limitAtSpeed = 0f;
+                for (float t = 0f; t < 6f; t += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    maxRoll = Mathf.Max(maxRoll, stability.RollDegrees);
+                    minUp = Mathf.Min(minUp, car.transform.up.y);
+                    if (t < 0.5f) limitAtSpeed = Mathf.Max(limitAtSpeed, controller.SteerLimit);
+                }
+                Debug.Log($"[Test] 90 km/h full lock: max roll {maxRoll:0.0} deg, min up.y {minUp:0.00}, speed now {car.SpeedKmh:0}, steer limit at speed {limitAtSpeed:0.0}");
+                Assert.Greater(minUp, 0.9f, "car stays upright");
+                Assert.Less(maxRoll, 12f, "body roll stays small");
+                Assert.Less(limitAtSpeed, 12f, "steering is limited at speed");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Emergency_brake_at_70_kmh_with_steering_uses_abs_and_still_turns()
+        {
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnTestPad(new Vector3(3000f, 0.7f, 2600f), 70f);
+                float yaw0 = car.transform.eulerAngles.y;
+                Vector3 p0 = car.Position;
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.S, Key.A));
+                bool sawAbs = false;
+                float t = 0f, maxSideways = 0f;
+                for (; t < 8f && car.SpeedKmh > 2f; t += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    sawAbs |= controller.AbsActive;
+                    maxSideways = Mathf.Max(maxSideways, Mathf.Abs(Vector3.Dot(body.linearVelocity, car.transform.right)));
+                }
+                float turned = Mathf.Abs(Mathf.DeltaAngle(yaw0, car.transform.eulerAngles.y));
+                float distance = Vector3.Distance(p0, car.Position);
+                Debug.Log($"[Test] ABS stop from 70: {t:0.00} s, {distance:0.0} m, turned {turned:0.0} deg, pulses {controller.AbsPulses}, max sideways {maxSideways:0.0} m/s");
+                Assert.Less(car.SpeedKmh, 3f, "car stops");
+                Assert.IsTrue(sawAbs, "ABS released a wheel at least once");
+                Assert.Greater(turned, 8f, "front wheels kept rolling, so the car still turned");
+                Assert.Less(distance, 45f, "stops in a sensible distance");
+                Assert.Less(maxSideways, 4f, "no spin: the car turns, it does not slide sideways");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
         [UnityTest]
         public IEnumerator Civilians_spawn_on_the_pavement_navmesh()
         {

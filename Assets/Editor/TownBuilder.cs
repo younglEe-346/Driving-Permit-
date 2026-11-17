@@ -842,6 +842,41 @@ public static class TownBuilder
         SetF(controller, "brakeTorque", 1500f);
         SetF(controller, "idleBrakeTorque", 150f);
         SetF(controller, "handbrakeTorque", 3000f);
+        // Step 1 (driving simulator): stronger brakes are safe now that ABS stops the wheels locking.
+        SetF(controller, "brakeTorque", 2400f);
+        SetF(controller, "rearBrakeBias", 0.6f);
+        SetF(controller, "maxSteerAngle", 32f);
+        SetF(controller, "minSteerAngle", 6f);
+        SetF(controller, "lowSpeedKmh", 10f);
+        SetF(controller, "highSpeedKmh", 80f);
+
+        // Anti-flip: tyre forces act 0.3 m above the contact patch (closer to the centre of mass,
+        // less roll lever), slightly softer side grip at the limit so the car slides before it tips.
+        foreach (WheelCollider w in wheels)
+        {
+            w.forceAppPointDistance = 0.3f;
+            WheelFrictionCurve side = w.sidewaysFriction;
+            side.extremumSlip = 0.25f;
+            side.extremumValue = 1f;
+            side.asymptoteSlip = 0.6f;
+            side.asymptoteValue = 0.7f;
+            side.stiffness = 1.6f;
+            w.sidewaysFriction = side;
+        }
+        var stability = GetOrAdd<VehicleStability>(car);
+        var sso = new SerializedObject(stability);
+        Prop(sso, "centerOfMass").vector3Value = new Vector3(0f, -0.4f, 0.05f);
+        SerializedProperty bars = Prop(sso, "antiRollBars");
+        bars.arraySize = 2;
+        float[] barStiffness = { 6500f, 4500f };
+        for (int i = 0; i < 2; i++)
+        {
+            SerializedProperty b = bars.GetArrayElementAtIndex(i);
+            b.FindPropertyRelative("left").objectReferenceValue = wheels[i * 2];
+            b.FindPropertyRelative("right").objectReferenceValue = wheels[i * 2 + 1];
+            b.FindPropertyRelative("stiffness").floatValue = barStiffness[i];
+        }
+        sso.ApplyModifiedPropertiesWithoutUndo();
 
         // Phase 2: the low-poly Blender car replaces the box body, the cabin and the cylinder wheels.
         Transform old = ct.Find(CarExtrasName);
@@ -1201,7 +1236,7 @@ public static class TownBuilder
         TextMeshProUGUI lightsLabel = UIText(hudRt, "Lights", new Vector2(0.5f, 0f), new Vector2(0f, 115f), new Vector2(320f, 40f), 24f, TextAlignmentOptions.Center, "LIGHTS OFF");
         TextMeshProUGUI status = UIText(hudRt, "Exam status", new Vector2(0f, 1f), new Vector2(30f, -25f), new Vector2(900f, 50f), 30f, TextAlignmentOptions.TopLeft, "EXAM 00:00.0");
         TextMeshProUGUI toast = UIText(hudRt, "Fault toast", new Vector2(0.5f, 1f), new Vector2(0f, -90f), new Vector2(1300f, 130f), 42f, TextAlignmentOptions.Top, "");
-        TextMeshProUGUI debug = UIText(hudRt, "Debug readouts", new Vector2(0f, 0f), new Vector2(30f, 30f), new Vector2(950f, 80f), 20f, TextAlignmentOptions.BottomLeft, "");
+        TextMeshProUGUI debug = UIText(hudRt, "Debug readouts", new Vector2(0f, 0f), new Vector2(30f, 30f), new Vector2(950f, 120f), 20f, TextAlignmentOptions.BottomLeft, "");
         TextMeshProUGUI help = UIText(hudRt, "Help", new Vector2(1f, 1f), new Vector2(-30f, -25f), new Vector2(560f, 420f), 18f, TextAlignmentOptions.TopRight,
             "<b>DRIVE</b> W/Z gas  S brake/reverse  A-D / Q-D steer\n" +
             "Space handbrake  X / C indicators  H horn  L lights\n" +
@@ -1279,6 +1314,8 @@ public static class TownBuilder
         Set(debugHud, "label", debug);
         Set(debugHud, "dayNight", world.DayNight);
         Set(debugHud, "graphics", world.Graphics);
+        Set(debugHud, "controller", car.Root.GetComponent<CarController>());
+        Set(debugHud, "stability", car.Root.GetComponent<VehicleStability>());
     }
 
     static TextMeshProUGUI UIText(RectTransform parent, string textName, Vector2 anchor, Vector2 pos, Vector2 size, float fontSize,
