@@ -17,6 +17,8 @@ public class DebugHud : MonoBehaviour
     [Tooltip("Optional: shows ABS, steering lock and body roll.")]
     [SerializeField] CarController controller;
     [SerializeField] VehicleStability stability;
+    [Tooltip("Optional: shows the tyre skid and scrub levels.")]
+    [SerializeField] TyreAudio tyres;
     [SerializeField] float refreshSeconds = 0.25f;
 
     float tripStartOdo;
@@ -71,5 +73,6 @@ public class DebugHud : MonoBehaviour
         if (controller != null)
             label.text += $"\nSTEER max {controller.SteerLimit:0} deg   ABS {(controller.AbsActive ? "<color=#ffb000>ACTIVE</color>" : "ready")} ({controller.AbsPulses})";
         if (stability != null) label.text += $"   ROLL {stability.RollDegrees:0.0} deg";
+        if (tyres != null) label.text += $"   TYRES skid {tyres.Skid:0.00} scrub {tyres.Scrub:0.00}";
     }
 }

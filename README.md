@@ -131,7 +131,8 @@ PlayMode removes the wandering civilians after counting them, so exam tests stay
 | Feature | What it is | Cost on a weak PC |
 |---|---|---|
 | Low-poly car | Blender model (1,792 tris), one 64 px palette texture, real wheels, lamp lenses (`Art/Car`, `Tools/blender_build_car.py`) | 1 material, 1 texture |
-| Car audio | Engine idle + load loops, pitch from a pretend gearbox (`EngineSoundModel`), tyre squeal from slip and hard braking | 3 AudioSources, ADPCM mono |
+| Car audio | Engine idle + load loops, pitch from a pretend gearbox (`EngineSoundModel`). Tyres (`TyreAudio`): a screech loop for sideways sliding and a low scrub loop for locked or spinning wheels, driven only by wheel slip (`TyreSlipSound`), never by key presses | 4 AudioSources, ADPCM mono |
+| Car physics | Low centre of mass + anti-roll bars (`VehicleStability`), steering lock 32 deg at 10 km/h down to 6 deg at 80 (`SteeringLimit`), ABS on every wheel (`AbsChannel`) | a few raycasts per wheel (WheelCollider) |
 | Car lights | Headlights (L), tail lights with headlights, brake lights, reverse lights (`TailLights`) | material swap only on change |
 | Bigger town | South Road, Market Street (30, school zone), Mill Street (40), East/West Streets extended, 8 new STOPs, 2 new zebras, 7 new turn zones | static, batched |
 | Buildings | Generated meshes with real window bays, shop fronts, doors, floor bands, parapets, rooftop units; one 256x128 facade atlas | 4 materials total |

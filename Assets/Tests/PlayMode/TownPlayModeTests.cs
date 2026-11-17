@@ -208,6 +208,72 @@ namespace DrivingPermit.Tests
             }
         }
 
+        // ---------------------------------------------------------------- Step 2: tyre audio from slip
+
+        /// <summary>On the test pad at <paramref name="kmh"/>, hold <paramref name="keys"/> and record the loudest tyre levels.</summary>
+        IEnumerator TyreRun(float kmh, float seconds, Key[] keys, float[] result)
+        {
+            TyreAudio tyres = car.GetComponentInChildren<TyreAudio>();
+            Assert.IsNotNull(tyres, "TyreAudio on the car");
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnTestPad(new Vector3(3000f, 0.7f, 2600f), kmh);
+                InputSystem.QueueStateEvent(kb, new KeyboardState(keys));
+                float maxSkid = 0f, maxScrub = 0f, sumSkid = 0f, sumScrub = 0f;
+                int steps = 0;
+                for (float t = 0f; t < seconds && car.SpeedKmh > 5f; t += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    if (t < 0.1f) continue;                       // let the wheels spin up after the teleport
+                    maxSkid = Mathf.Max(maxSkid, tyres.SkidTarget);
+                    maxScrub = Mathf.Max(maxScrub, tyres.ScrubTarget);
+                    sumSkid += tyres.SkidTarget;
+                    sumScrub += tyres.ScrubTarget;
+                    steps++;
+                }
+                result[0] = maxSkid;
+                result[1] = maxScrub;
+                result[2] = steps > 0 ? sumSkid / steps : 0f;     // average = what you hear over time
+                result[3] = steps > 0 ? sumScrub / steps : 0f;
+                Debug.Log($"[Test] tyres at {kmh} km/h with [{string.Join("+", keys)}]: skid peak {maxSkid:0.00} avg {result[2]:0.00}, scrub peak {maxScrub:0.00} avg {result[3]:0.00}");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Tyres_are_silent_when_cruising_straight()
+        {
+            var r = new float[4];
+            yield return TyreRun(50f, 2f, new Key[0], r);
+            Assert.Less(r[0], 0.05f, "no screech");
+            Assert.Less(r[1], 0.05f, "no scrub");
+        }
+
+        [UnityTest]
+        public IEnumerator Tyres_screech_when_the_car_slides_in_a_hard_turn()
+        {
+            var r = new float[4];
+            yield return TyreRun(70f, 2f, new[] { Key.D }, r);
+            Assert.Greater(r[0], 0.3f, "screech from sideways slip");
+        }
+
+        [UnityTest]
+        public IEnumerator Handbrake_lock_scrubs_but_an_abs_stop_stays_quiet()
+        {
+            var locked = new float[4];
+            yield return TyreRun(50f, 1.5f, new[] { Key.Space }, locked);
+            Assert.Greater(locked[3], 0.5f, "locked rear wheels scrub continuously");
+
+            var abs = new float[4];
+            yield return TyreRun(50f, 1.5f, new[] { Key.S }, abs);
+            Assert.Less(abs[3], locked[3] * 0.6f, "ABS keeps the wheels rolling: short chirps, much less scrub on average");
+        }
+
         [UnityTest]
         public IEnumerator Civilians_spawn_on_the_pavement_navmesh()
         {

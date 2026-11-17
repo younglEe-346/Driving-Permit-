@@ -970,7 +970,7 @@ public static class TownBuilder
         Set(tail, "reverseOff", Mats["LampOff"]);
         Set(tail, "reverseOn", Mats["ReverseOn"]);
 
-        // Engine and tyre sounds: three looping sources on a child object.
+        // Engine (2 loops) and tyre (2 loops, slip-driven) sounds on a child object.
         var audioGo = new GameObject("Car Audio");
         audioGo.transform.SetParent(extras, false);
         AudioSource Loop(string clip, float priorityVolume)
@@ -988,10 +988,14 @@ public static class TownBuilder
         var carAudio = audioGo.AddComponent<CarAudio>();
         Set(carAudio, "car", rig.State);
         Set(carAudio, "controller", controller2);
-        SetArray(carAudio, "wheels", wheels);
         Set(carAudio, "engineIdle", Loop("engine_idle.wav", 0f));
         Set(carAudio, "engineLoad", Loop("engine_load.wav", 0f));
-        Set(carAudio, "tyreSqueal", Loop("tyre_squeal.wav", 0f));
+
+        var tyreAudio = audioGo.AddComponent<TyreAudio>();
+        Set(tyreAudio, "car", rig.State);
+        SetArray(tyreAudio, "wheels", wheels);
+        Set(tyreAudio, "skidSource", Loop("tyre_skid.wav", 0f));
+        Set(tyreAudio, "scrubSource", Loop("tyre_scrub.wav", 0f));
 
         return rig;
     }
@@ -1316,6 +1320,7 @@ public static class TownBuilder
         Set(debugHud, "graphics", world.Graphics);
         Set(debugHud, "controller", car.Root.GetComponent<CarController>());
         Set(debugHud, "stability", car.Root.GetComponent<VehicleStability>());
+        Set(debugHud, "tyres", car.Root.GetComponentInChildren<TyreAudio>());
     }
 
     static TextMeshProUGUI UIText(RectTransform parent, string textName, Vector2 anchor, Vector2 pos, Vector2 size, float fontSize,
