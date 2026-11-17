@@ -12,7 +12,7 @@ public class SessionInput : MonoBehaviour
     [SerializeField] string mapName = "Session";
 
     InputActionMap map;
-    InputAction timeSkip, graphics, finish, restart, fps30, fps144, fpsFree, resetTrip, teleport, parkPose;
+    InputAction timeSkip, graphics, vehicle, finish, restart, fps30, fps144, fpsFree, resetTrip, teleport, parkPose;
 
     public event Action FinishPressed;
     public event Action RestartPressed;
@@ -27,6 +27,8 @@ public class SessionInput : MonoBehaviour
     public event Action TimeSkipPressed;
     /// <summary>F9: switch between high and low graphics (bloom, shadows, civilians' animation).</summary>
     public event Action GraphicsTogglePressed;
+    /// <summary>V: drive the next vehicle (car, truck, motorcycle).</summary>
+    public event Action VehiclePressed;
 
     void Awake()
     {
@@ -48,6 +50,7 @@ public class SessionInput : MonoBehaviour
         parkPose = Require("ParkPose");
         timeSkip = Require("TimeSkip");
         graphics = Require("Graphics");
+        vehicle = Require("SwitchVehicle");
     }
 
     InputAction Require(string actionName)
@@ -74,6 +77,7 @@ public class SessionInput : MonoBehaviour
         parkPose.performed += OnParkPose;
         timeSkip.performed += OnTimeSkip;
         graphics.performed += OnGraphics;
+        vehicle.performed += OnVehicle;
         map.Enable();
     }
 
@@ -91,6 +95,7 @@ public class SessionInput : MonoBehaviour
         parkPose.performed -= OnParkPose;
         timeSkip.performed -= OnTimeSkip;
         graphics.performed -= OnGraphics;
+        vehicle.performed -= OnVehicle;
     }
 
     void OnFinish(InputAction.CallbackContext _) => FinishPressed?.Invoke();
@@ -101,6 +106,7 @@ public class SessionInput : MonoBehaviour
     void OnTrip(InputAction.CallbackContext _) => TripResetPressed?.Invoke();
     void OnTimeSkip(InputAction.CallbackContext _) => TimeSkipPressed?.Invoke();
     void OnGraphics(InputAction.CallbackContext _) => GraphicsTogglePressed?.Invoke();
+    void OnVehicle(InputAction.CallbackContext _) => VehiclePressed?.Invoke();
 
     void OnTeleport(InputAction.CallbackContext ctx)
     {

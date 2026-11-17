@@ -17,6 +17,13 @@ public class CameraFollow : MonoBehaviour
         Guard.Assigned(this, target, nameof(target));
     }
 
+    /// <summary>A bigger or smaller vehicle: move the camera further back / closer.</summary>
+    public void SetView(Vector3 newOffset, float newLookHeight)
+    {
+        offset = newOffset;
+        lookHeight = newLookHeight;
+    }
+
     void LateUpdate()
     {
         float dt = Time.deltaTime;

@@ -17,6 +17,8 @@ public class CivilianSpawner : MonoBehaviour
     [SerializeField] int seed = 2026;
 
     public int Spawned { get; private set; }
+    /// <summary>The civilian prefabs (tests spawn one on demand).</summary>
+    public GameObject[] Prefabs => prefabs;
 
     void Awake()
     {

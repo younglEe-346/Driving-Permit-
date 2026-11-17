@@ -9,7 +9,7 @@ using UnityEngine;
 public class TailLights : MonoBehaviour
 {
     [Header("References")]
-    [SerializeField] CarController controller;
+    [SerializeField] VehicleDrive controller;
     [SerializeField] Headlights headlights;
 
     [Header("Red rear lamps")]

@@ -12,7 +12,7 @@ public class CarAudio : MonoBehaviour
 {
     [Header("References")]
     [SerializeField] CarState car;
-    [SerializeField] CarController controller;
+    [SerializeField] VehicleDrive controller;
 
     [Header("Audio sources (each loops one clip)")]
     [SerializeField] AudioSource engineIdle;

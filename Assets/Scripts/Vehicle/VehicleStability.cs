@@ -7,7 +7,6 @@ using UnityEngine;
 /// a yellow sphere when selected) and one anti-roll bar per axle between the left and right
 /// WheelColliders. Works for the car and the truck.
 /// </summary>
-[RequireComponent(typeof(Rigidbody))]
 public class VehicleStability : MonoBehaviour
 {
     [Serializable]
@@ -30,8 +29,7 @@ public class VehicleStability : MonoBehaviour
 
     void Awake()
     {
-        rb = GetComponent<Rigidbody>();
-        rb.centerOfMass = centerOfMass;
+        rb = GetComponentInParent<Rigidbody>();      // on the vehicle root, or above a vehicle kit
         antiRollBars ??= Array.Empty<Axle>();
         for (int i = 0; i < antiRollBars.Length; i++)
         {
@@ -39,6 +37,14 @@ public class VehicleStability : MonoBehaviour
                     & Guard.Assigned(this, antiRollBars[i].right, $"antiRollBars[{i}].right");
             if (!ok) { enabled = false; return; }
         }
+    }
+
+    // On enable (not only Awake): switching vehicles changes the body, so the centre of mass is set again.
+    void OnEnable()
+    {
+        if (rb == null) rb = GetComponentInParent<Rigidbody>();
+        // centerOfMass is in this object's space; the body wants it in its own space.
+        rb.centerOfMass = rb.transform.InverseTransformPoint(transform.TransformPoint(centerOfMass));
     }
 
     void FixedUpdate()

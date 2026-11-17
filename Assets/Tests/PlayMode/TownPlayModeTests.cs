@@ -923,5 +923,251 @@ namespace DrivingPermit.Tests
             SaveCameraShot(new Vector3(0f, 24f, -42f), new Vector3(0f, 0f, -4f), "24_traffic_crossroad.png");
             foreach (AICar c in cars) Object.Destroy(c.gameObject);
         }
+
+        // ---------------------------------------------------------------- Step 5: truck, motorcycle, pedestrians
+
+        VehicleSwitcher Switcher()
+        {
+            var sw = car.GetComponent<VehicleSwitcher>();
+            Assert.IsNotNull(sw, "VehicleSwitcher on the car");
+            return sw;
+        }
+
+        /// <summary>On the flat test pad, stopped, driving kit `kit` (0 car, 1 truck, 2 motorcycle).</summary>
+        IEnumerator OnPadIn(int kit, Vector3 start)
+        {
+            var pad = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pad.name = "Test pad";
+            pad.transform.position = new Vector3(3000f, -0.5f, 3000f);
+            pad.transform.localScale = new Vector3(1200f, 1f, 1200f);
+            yield return Place(start, 0f);
+            if (kit != 0) Assert.IsTrue(Switcher().Select(kit), "switch while stopped");
+            yield return Simulate(1.5f);
+        }
+
+        WheelCollider[] ActiveWheels() => car.GetComponentsInChildren<WheelCollider>();
+
+        [UnityTest]
+        public IEnumerator Vehicle_switch_cycles_car_truck_motorcycle_only_when_stopped()
+        {
+            VehicleSwitcher sw = Switcher();
+            Assert.AreEqual(3, sw.Count);
+            Assert.AreEqual("Car", sw.VehicleName, "starts in the car");
+            string shown = null, refused = null;
+            sw.Switched += n => shown = n;
+            sw.Refused += r => refused = r;
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnPadIn(0, new Vector3(3000f, 0.7f, 2500f));
+                // V key -> truck.
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.V));
+                yield return null;
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+                yield return null;
+                Assert.AreEqual("Truck", sw.VehicleName, "V switches to the truck");
+                Assert.AreEqual("Truck", shown, "HUD event");
+                Assert.IsFalse(car.transform.Find("WC_FL").gameObject.activeInHierarchy, "car wheels off");
+                Assert.AreEqual(4500f, body.mass, 1f, "truck mass");
+                yield return Simulate(2f);
+                WheelCollider[] wheels = ActiveWheels();
+                Assert.AreEqual(4, wheels.Length, "truck wheels");
+                Assert.IsTrue(wheels.All(w => w.isGrounded), "truck rests on 4 wheels");
+                float truckY = car.Position.y;
+
+                sw.Next();
+                Assert.AreEqual("Motorcycle", sw.VehicleName);
+                yield return Simulate(2f);
+                wheels = ActiveWheels();
+                Assert.AreEqual(2, wheels.Length, "motorcycle wheels");
+                Assert.IsTrue(wheels.All(w => w.isGrounded), "motorcycle rests on 2 wheels");
+                Assert.Greater(car.transform.up.y, 0.99f, "motorcycle stands upright at rest");
+                Assert.AreEqual(250f, body.mass, 1f, "motorcycle mass");
+                Debug.Log($"[Test] rest heights: truck root {truckY:0.00} m, motorcycle root {car.Position.y:0.00} m above the pad");
+
+                // Moving: refused, nothing changes.
+                for (int i = 0; i < 5; i++) { Hold(20f); yield return new WaitForFixedUpdate(); }
+                Assert.IsFalse(sw.Select(0), "no switch at 20 km/h");
+                Assert.IsNotNull(refused, "refusal shown");
+                Assert.AreEqual("Motorcycle", sw.VehicleName);
+
+                body.linearVelocity = Vector3.zero;
+                yield return Simulate(1.5f);
+                sw.Next();
+                Assert.AreEqual("Car", sw.VehicleName, "back to the car");
+                Assert.IsTrue(controller.enabled, "car controller back on");
+                yield return Simulate(1.5f);
+                Assert.AreEqual(4, ActiveWheels().Length);
+                Assert.Less(car.SpeedKmh, 1f, "car rests after the switch");
+                Assert.AreEqual(0, runner.Faults.Count, "switching is not a fault");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Truck_accelerates_turns_at_speed_and_brakes_without_flipping()
+        {
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnPadIn(1, new Vector3(3000f, 0.9f, 2500f));
+                VehicleSwitcher sw = Switcher();
+                var truck = (CarController)sw.Drive;
+                VehicleStability roll = sw.Current.stability;
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.W));
+                float t50 = -1f;
+                for (float t = 0f; t < 30f && car.SpeedKmh < 60f; t += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    if (t50 < 0f && car.SpeedKmh >= 50f) t50 = t;
+                }
+                Assert.Greater(t50, 0f, "truck reaches 50 km/h");
+
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.W, Key.D));
+                float minUp = 1f, maxRoll = 0f, yaw0 = car.transform.eulerAngles.y;
+                for (float t = 0f; t < 5f; t += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    minUp = Mathf.Min(minUp, car.transform.up.y);
+                    maxRoll = Mathf.Max(maxRoll, roll.RollDegrees);
+                }
+                float turned = Mathf.Abs(Mathf.DeltaAngle(yaw0, car.transform.eulerAngles.y));
+
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.S));
+                float from = car.SpeedKmh, stopT = 0f;
+                for (; stopT < 15f && car.SpeedKmh > 1f; stopT += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+                Debug.Log($"[Test] truck: 0-50 in {t50:0.0} s, full lock at speed: turned {turned:0} deg, max roll {maxRoll:0.0} deg, " +
+                          $"min up.y {minUp:0.00}; brake from {from:0} km/h in {stopT:0.0} s, ABS pulses {truck.AbsPulses}");
+                Assert.Greater(minUp, 0.9f, "truck stays on its wheels");
+                Assert.Greater(turned, 20f, "truck turns");
+                Assert.Less(stopT, 15f, "truck stops");
+                Assert.Greater(t50, 8f, "a truck is slower than the car");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Motorcycle_stays_upright_leans_into_turns_and_brakes()
+        {
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnPadIn(2, new Vector3(3000f, 0.9f, 2500f));
+                VehicleSwitcher sw = Switcher();
+                var bike = (BikeController)sw.Drive;
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.W));
+                float t50 = -1f;
+                for (float t = 0f; t < 20f && car.SpeedKmh < 40f; t += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    if (t50 < 0f && car.SpeedKmh >= 40f) t50 = t;
+                }
+                Assert.Greater(car.SpeedKmh, 39f, "motorcycle reaches 40 km/h");
+
+                // Hold about 40 km/h and steer right, then left.
+                float maxLeanRight = 0f, maxLeanLeft = 0f, minUp = 1f, maxBodyRoll = 0f, yaw0 = car.transform.eulerAngles.y;
+                foreach (Key turnKey in new[] { Key.D, Key.A })
+                {
+                    for (float t = 0f; t < 3f; t += Time.fixedDeltaTime)
+                    {
+                        InputSystem.QueueStateEvent(kb, car.SpeedKmh < 40f ? new KeyboardState(Key.W, turnKey) : new KeyboardState(turnKey));
+                        yield return new WaitForFixedUpdate();
+                        maxLeanRight = Mathf.Max(maxLeanRight, bike.LeanDegrees);
+                        maxLeanLeft = Mathf.Max(maxLeanLeft, -bike.LeanDegrees);
+                        minUp = Mathf.Min(minUp, car.transform.up.y);
+                        maxBodyRoll = Mathf.Max(maxBodyRoll, Mathf.Abs(bike.BodyRollDegrees));
+                    }
+                }
+                float speedInTurns = car.SpeedKmh;
+
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.S));
+                float from = car.SpeedKmh, stopT = 0f;
+                for (; stopT < 10f && car.SpeedKmh > 1f; stopT += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+                yield return Simulate(1.5f);
+                Debug.Log($"[Test] motorcycle: 0-40 in {t50:0.0} s; lean right {maxLeanRight:0} deg, left {maxLeanLeft:0} deg at ~{speedInTurns:0} km/h, " +
+                          $"body roll max {maxBodyRoll:0.0} deg, min up.y {minUp:0.00}; brake from {from:0} km/h in {stopT:0.0} s, ABS pulses {bike.AbsPulses}; " +
+                          $"rest up.y {car.transform.up.y:0.000}");
+                Assert.Greater(minUp, 0.95f, "the physics body never falls over");
+                Assert.Greater(maxLeanRight, 8f, "leans right in a right turn");
+                Assert.Greater(maxLeanLeft, 8f, "leans left in a left turn");
+                Assert.Less(stopT, 10f, "motorcycle stops");
+                Assert.Greater(car.transform.up.y, 0.99f, "stands upright when stopped");
+                Assert.Less(Mathf.Abs(bike.LeanDegrees), 2f, "no lean when stopped");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Civilian_walk_animation_follows_the_navmesh_agent_speed()
+        {
+            var spawner = Object.FindFirstObjectByType<CivilianSpawner>();
+            Assert.IsNotNull(spawner, "CivilianSpawner");
+            Assert.IsTrue(UnityEngine.AI.NavMesh.SamplePosition(new Vector3(8f, 0f, -100f), out UnityEngine.AI.NavMeshHit hit, 30f,
+                                                                UnityEngine.AI.NavMesh.AllAreas), "pavement near the start");
+            GameObject go = Object.Instantiate(spawner.Prefabs[0], hit.position, Quaternion.identity);
+            go.GetComponent<Civilian>().Init(car, 11);
+            var anim = go.GetComponent<CivilianAnimator>();
+            var animator = go.GetComponent<Animator>();
+            Assert.IsNotNull(anim, "CivilianAnimator");
+            Assert.IsNotNull(animator.runtimeAnimatorController, "Animator controller");
+            Assert.IsFalse(animator.applyRootMotion, "the agent moves the body, not the clip");
+            animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;     // headless: nothing is on screen
+            Transform leg = go.GetComponentsInChildren<Transform>().First(t => t.name == "Leg_L");
+            var agent = go.GetComponent<UnityEngine.AI.NavMeshAgent>();
+
+            float maxSpeed = 0f, minLeg = 999f, maxLeg = -999f, maxMismatch = 0f;
+            for (float t = 0f; t < 12f; t += Time.deltaTime)
+            {
+                yield return null;
+                float v = agent.velocity.magnitude;
+                maxSpeed = Mathf.Max(maxSpeed, anim.Speed);
+                if (anim.Speed > 1f)
+                {
+                    float x = Mathf.DeltaAngle(0f, leg.localEulerAngles.x);
+                    minLeg = Mathf.Min(minLeg, x);
+                    maxLeg = Mathf.Max(maxLeg, x);
+                    maxMismatch = Mathf.Max(maxMismatch, Mathf.Abs(animator.GetFloat("AnimRate") - anim.Speed / 1.4f));
+                }
+            }
+            Debug.Log($"[Test] civilian: max speed {maxSpeed:0.00} m/s, leg swing {minLeg:0} .. {maxLeg:0} deg while walking, " +
+                      $"rate mismatch {maxMismatch:0.000}");
+            Assert.Greater(maxSpeed, 0.8f, "the civilian walks");
+            Assert.Greater(maxLeg - minLeg, 30f, "legs swing while walking");
+            Assert.Less(maxMismatch, 0.01f, "clip rate = speed / 1.4 m/s (no foot sliding)");
+            Object.Destroy(go);
+        }
+
+        [UnityTest]
+        public IEnumerator Vehicle_screenshots()
+        {
+            VehicleSwitcher sw = Switcher();
+            yield return Place(new Vector3(2f, 0.9f, -110f), 0f);
+            sw.Select(1);
+            yield return Simulate(2f);
+            SaveCameraShot(new Vector3(9f, 3.2f, -101f), new Vector3(2f, 1.2f, -110f), "25_truck.png");
+            SaveHudScreenshot("26_truck_driving_view.png");
+            body.linearVelocity = Vector3.zero;
+            yield return Simulate(0.5f);
+            sw.Select(2);
+            yield return Simulate(2f);
+            SaveCameraShot(new Vector3(5.5f, 1.6f, -106.5f), new Vector3(2f, 0.6f, -110f), "27_motorcycle.png");
+            SaveHudScreenshot("28_motorcycle_driving_view.png");
+            sw.Select(0);
+            yield return Simulate(0.5f);
+        }
     }
 }

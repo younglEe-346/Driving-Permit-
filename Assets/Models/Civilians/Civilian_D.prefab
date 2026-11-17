@@ -13,7 +13,8 @@ GameObject:
   - component: {fileID: 1801115832348692929}
   - component: {fileID: 543648954347498391}
   - component: {fileID: 1783329504413648307}
-  - component: {fileID: 15127288741037106}
+  - component: {fileID: 3756870310347171257}
+  - component: {fileID: 7292433896081546945}
   m_Layer: 0
   m_Name: Civilian_D
   m_TagString: Untagged
@@ -133,7 +134,29 @@ MonoBehaviour:
   thinkInterval: 0.25
   carSafeDistance: 22
   carMovingKmh: 3
---- !u!114 &15127288741037106
+--- !u!95 &3756870310347171257
+Animator:
+  serializedVersion: 7
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 111945663437042196}
+  m_Enabled: 1
+  m_Avatar: {fileID: 0}
+  m_Controller: {fileID: 9100000, guid: 353a8d5cb372ad14dbfd0b80f3603835, type: 2}
+  m_CullingMode: 2
+  m_UpdateMode: 0
+  m_ApplyRootMotion: 0
+  m_LinearVelocityBlending: 0
+  m_StabilizeFeet: 0
+  m_AnimatePhysics: 0
+  m_WarningMessage: 
+  m_HasTransformHierarchy: 1
+  m_AllowConstantClipSamplingOptimization: 1
+  m_KeepAnimatorStateOnDisable: 0
+  m_WriteDefaultValuesOnDisable: 0
+--- !u!114 &7292433896081546945
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -142,17 +165,13 @@ MonoBehaviour:
   m_GameObject: {fileID: 111945663437042196}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 0316ee43a92607d4cb9959b4dbc543a8, type: 3}
+  m_Script: {fileID: 11500000, guid: 39e366ef059a3d740b6c71316645110b, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: DrivingPermit.Runtime::CivilianWalkAnim
+  m_EditorClassIdentifier: DrivingPermit.Runtime::CivilianAnimator
   agent: {fileID: 8480007669243185528}
-  body: {fileID: 5059965973097398193}
-  legL: {fileID: 7532452194811542219}
-  legR: {fileID: 4883920156915216495}
-  armL: {fileID: 3403732442472320990}
-  armR: {fileID: 3995926032618326521}
-  swingDeg: 28
-  stepsPerMetre: 1.35
+  walkClipSpeed: 1.4
+  minRate: 0.35
+  response: 8
 --- !u!1 &1230789743418543345
 GameObject:
   m_ObjectHideFlags: 0

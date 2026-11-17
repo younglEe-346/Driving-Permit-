@@ -15,10 +15,12 @@ public class DebugHud : MonoBehaviour
     [Tooltip("Optional: shows HIGH / LOW graphics.")]
     [SerializeField] GraphicsToggle graphics;
     [Tooltip("Optional: shows ABS, steering lock and body roll.")]
-    [SerializeField] CarController controller;
+    [SerializeField] VehicleDrive controller;
     [SerializeField] VehicleStability stability;
     [Tooltip("Optional: shows the tyre skid and scrub levels.")]
     [SerializeField] TyreAudio tyres;
+    [Tooltip("Optional: when set, the read-outs follow the vehicle being driven (car, truck, motorcycle).")]
+    [SerializeField] VehicleSwitcher switcher;
     [SerializeField] float refreshSeconds = 0.25f;
 
     float tripStartOdo;
@@ -70,9 +72,20 @@ public class DebugHud : MonoBehaviour
             label.text += $"\nTIME [F8] {h:00}:{m:00} {(dayNight.IsNight ? "NIGHT" : "DAY")}";
         }
         if (graphics != null) label.text += $"   GFX [F9] {(graphics.IsHigh ? "HIGH" : "LOW")}";
-        if (controller != null)
-            label.text += $"\nSTEER max {controller.SteerLimit:0} deg   ABS {(controller.AbsActive ? "<color=#ffb000>ACTIVE</color>" : "ready")} ({controller.AbsPulses})";
-        if (stability != null) label.text += $"   ROLL {stability.RollDegrees:0.0} deg";
-        if (tyres != null) label.text += $"   TYRES skid {tyres.Skid:0.00} scrub {tyres.Scrub:0.00}";
+        VehicleDrive drive = controller;
+        VehicleStability roll = stability;
+        TyreAudio tyreSound = tyres;
+        if (switcher != null && switcher.Current != null)
+        {
+            drive = switcher.Drive;
+            roll = switcher.Current.stability;
+            tyreSound = switcher.Current.tyres;
+            label.text += $"\nVEHICLE [V] {switcher.VehicleName.ToUpperInvariant()}";
+            if (drive is BikeController bike) label.text += $"   LEAN {bike.LeanDegrees:0} deg";
+        }
+        if (drive != null)
+            label.text += $"\nSTEER max {drive.SteerLimit:0} deg   ABS {(drive.AbsActive ? "<color=#ffb000>ACTIVE</color>" : "ready")} ({drive.AbsPulses})";
+        if (roll != null) label.text += $"   ROLL {roll.RollDegrees:0.0} deg";
+        if (tyreSound != null) label.text += $"   TYRES skid {tyreSound.Skid:0.00} scrub {tyreSound.Scrub:0.00}";
     }
 }

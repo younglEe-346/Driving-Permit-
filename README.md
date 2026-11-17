@@ -32,6 +32,7 @@ Keyboard keys are physical positions, so W is Z on AZERTY and A is Q.
 | Lights | L | Y / Triangle | |
 | Indicator left / right (press again: off) | X / C | LB / RB | |
 | Finish exam / restart | Enter / R | Start / Select | |
+| Change vehicle: car / truck / motorcycle (only when stopped) | V | D-pad up | |
 
 Testing keys ("Session" map): F1 = 30 fps, F2 = 144 fps, F3 = unlimited, F4 = reset trip meter,
 1 to 9 = teleport to test spots, F5 / F6 / F7 = parking poses A / B / C,
@@ -101,14 +102,16 @@ MonoBehaviour, so they can be tested without Play. Unity scripts live in the
 |---|---|
 | Rules | Severity, TurnSignal, LightColor, ZoneKind, Fault, DrivingSnapshot, IRule, RuleBase, SpeedLimitRule, SpeedZoneTracker, StopSignRule, RedLightRule, IndicatorRule, CollisionRule, PedestrianRule, ParkingJudge, ParkingTestRule, TrafficLightCycle, ExamPolicy, ExamDecision, ExamReport, Examiner, ReportFormatter |
 | Core | Guard (fail loudly on missing references) |
-| Car | CarInput, CarController, WheelVisuals, CarState, TurnSignals, IndicatorBlinker, Horn, Headlights, RoadSensor, CarCollisionReporter |
+| Car | CarInput, CarController, WheelVisuals, CarState, TurnSignals, IndicatorBlinker, Horn, Headlights, TailLights, CarAudio, TyreAudio, RoadSensor, CarCollisionReporter |
+| Vehicle | VehicleDrive (base of CarController and BikeController), BikeController, VehicleStability, VehicleSwitcher |
+| Civilians | Civilian, CivilianSpawner, CivilianAnimator |
 | Traffic | TrafficNetwork, AICar, TrafficSpawner (pure rules: FollowingModel, JunctionReservations, LanePath) |
 | World | RoadMarker, SpeedZone, StopApproach, StopLine, TrafficLight, TrafficLightView, TrafficLightLine, TurnZone, ZebraCrossing, Pedestrian, ParkingBay, Cone |
 | Exam | ExamRunner, SpeedLimitChecker, StopSignChecker, RedLightChecker, IndicatorChecker, CollisionChecker, PedestrianChecker, ParkingChecker, ExamFlow, ReportFileWriter |
-| UI | SpeedDisplay, SpeedLimitDisplay, CarStatusDisplay, FaultToast, ExamStatusDisplay, ReportScreen, FaultMapView, DebugHud |
+| UI | SpeedDisplay, SpeedLimitDisplay, CarStatusDisplay, FaultToast, ExamStatusDisplay, ReportScreen, FaultMapView, DebugHud, VehicleNameDisplay |
 | DebugTools | SessionInput, FrameRateSwitcher, DebugTeleporter |
 | CameraRig | CameraFollow |
-| Editor | TownBuilder, TownSnapshots, TrafficBuilder |
+| Editor | TownBuilder (+ TownBuilder.Vehicles), TownSnapshots, TrafficBuilder, CivilianAnimation |
 
 ## Testing points
 
@@ -142,14 +145,16 @@ PlayMode removes the wandering civilians after counting them, so exam tests stay
 | Day / night | `DayClock` (pure C#) + `DayNightCycle`: 24 real minutes per day, sun/moon, sky, ambient, fog. F8 skips 3 h | 1 directional light |
 | Street lamps | 56 lamps; emissive heads and additive "light pool" quads at night (`NightLights`); some windows light up | 0 real-time lights |
 | Post-processing | Bloom (quarter res), Neutral tonemapping, light colour grade, vignette (`Assets/Generated/TownPostFX.asset`); F9 turns it off | F9 = LOW |
-| Civilians | 28 low-poly people (168 tris, 4 looks) on a baked NavMesh of the pavements; they wander, sometimes cross at zebras, wait at the kerb when the car comes | think 4x/s, no animation off-screen |
+| Civilians | 28 low-poly people (168 tris, 4 looks) on a baked NavMesh of the pavements; they wander, sometimes cross at zebras, wait at the kerb when the car comes. Walk cycle: an Animator with a 1D blend tree (Idle at 0, Walk at 0.6 m/s) fed by `NavMeshAgent.velocity`, played at speed / 1.4 m/s so the feet never slide (`CivilianAnimator`, clips made by `CivilianAnimation`) | think 4x/s, Animator culls itself off-screen |
+| Truck and motorcycle | Press V when stopped to drive the car, a box truck (1,646 tris, 4.5 t, slow, heavy brakes, diesel sound) or a motorcycle with its rider (1,272 tris, 250 kg, twin-cylinder sound). Both are Blender models (`Tools/blender_build_vehicles.py`, `Art/Vehicles`). The motorcycle runs on 2 WheelColliders; its body is held upright by a roll stabiliser while the model and rider lean into turns by atan(v x yaw rate / g), the fork turns about a raked steering axis, the rider puts a foot down when stopped (`BikeController`). Same exam, HUD, minimap and camera for all three (`VehicleSwitcher`) | the unused vehicles are switched off; 1 palette texture for both |
 
 Exam rules for civilians: hitting one is a Serious collision fault; a civilian walking into a
 stopped car is not a fault; a civilian on a zebra makes it "occupied" like the scripted pedestrian.
 
 Rebuild everything with `Driving Permit > Rebuild Town` (also re-bakes the NavMesh).
 New code: `Rules/DayClock`, `Rules/EngineSoundModel`, `Car/CarAudio`, `Car/TailLights`,
-`World/DayNightCycle`, `World/NightLights`, `Civilians/*`, `DebugTools/GraphicsToggle`, `Editor/TownArt`, `Editor/CarModelSetup`.
+`World/DayNightCycle`, `World/NightLights`, `Civilians/*`, `DebugTools/GraphicsToggle`, `Editor/TownArt`, `Editor/CarModelSetup`,
+`Vehicle/*`, `UI/VehicleNameDisplay`, `Editor/TownBuilder.Vehicles`, `Editor/CivilianAnimation`.
 
 ## Known limitations
 
@@ -157,8 +162,10 @@ New code: `Rules/DayClock`, `Rules/EngineSoundModel`, `Car/CarAudio`, `Car/TailL
 - The indicator rule checks every junction zone. Driving straight through one with an indicator
   on (for example, signalling early for the next turn) gives "indicator left on" 3 s after the zone.
 - The roundabout only checks the right indicator on exit. Entry signalling is not marked.
-- There is no AI traffic. The traffic lights only control the player and civilians (civilians
-  cross only at zebras, not at the traffic lights).
+- Civilians cross only at zebras, not at the traffic lights.
+- AI cars cross a junction one at a time, and they wait behind a parked player instead of overtaking.
+- The motorcycle cannot fall over (the stabiliser holds it up), and the exam rules and parking bay
+  are the car's: the truck does not fit the parking bay.
 - Civilians use NavMesh obstacle avoidance at low quality: in a crowd two can briefly overlap.
 - Building windows are textures, not geometry; the night glow is the same on every lit window.
 - After moving roads or pavements by hand, run Rebuild Town again or civilians walk on the old NavMesh.

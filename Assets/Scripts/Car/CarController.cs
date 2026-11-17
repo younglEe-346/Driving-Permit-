@@ -8,8 +8,7 @@ using UnityEngine;
 /// Steering lock shrinks with speed (<see cref="SteeringLimit"/>); every wheel has ABS
 /// (<see cref="AbsChannel"/>). Centre of mass and anti-roll bars: <see cref="VehicleStability"/>.
 /// </summary>
-[RequireComponent(typeof(Rigidbody))]
-public class CarController : MonoBehaviour
+public class CarController : VehicleDrive
 {
     [Header("References")]
     [SerializeField] CarInput input;
@@ -65,26 +64,29 @@ public class CarController : MonoBehaviour
     AbsChannel[] abs;
 
     /// <summary>True while the foot brake slows the car (brake lamps). The handbrake does not count.</summary>
-    public bool IsBraking { get; private set; }
+    public override bool IsBraking => isBraking;
 
     /// <summary>True while the car is in reverse: driving backwards or rolling backwards (reverse lamps).</summary>
-    public bool IsReversing { get; private set; }
+    public override bool IsReversing => isReversing;
 
     /// <summary>How hard the engine pushes, 0..1 (engine sound).</summary>
-    public float EngineLoad { get; private set; }
+    public override float EngineLoad => engineLoad;
 
     /// <summary>True while ABS is releasing at least one wheel (HUD lamp).</summary>
-    public bool AbsActive { get; private set; }
+    public override bool AbsActive => absActive;
 
     /// <summary>ABS releases since the start, all wheels.</summary>
-    public int AbsPulses { get { int n = 0; if (abs != null) foreach (AbsChannel c in abs) n += c.Pulses; return n; } }
+    public override int AbsPulses { get { int n = 0; if (abs != null) foreach (AbsChannel c in abs) n += c.Pulses; return n; } }
 
     /// <summary>Steering lock allowed right now (degrees).</summary>
-    public float SteerLimit { get; private set; }
+    public override float SteerLimit => steerLimit;
+
+    bool isBraking, isReversing, absActive;
+    float engineLoad, steerLimit;
 
     void Awake()
     {
-        rb = GetComponent<Rigidbody>();
+        rb = GetComponentInParent<Rigidbody>();      // on the car root, or above a truck kit
 
         bool ok = Guard.Assigned(this, input, nameof(input))
                 & Guard.Assigned(this, wheelFL, nameof(wheelFL))
@@ -109,7 +111,7 @@ public class CarController : MonoBehaviour
     void ApplySteering(float speedKmh)
     {
         float limit = steering.MaxAngle(speedKmh);
-        SteerLimit = limit;
+        steerLimit = limit;
         float target = Mathf.Clamp(input.Steer, -1f, 1f) * limit;
         steerAngle = Mathf.MoveTowards(steerAngle, target, steerSpeed * Time.fixedDeltaTime);
 
@@ -143,9 +145,9 @@ public class CarController : MonoBehaviour
         else
             brake = idleBrakeTorque;                           // no input: engine braking / hold
 
-        IsBraking = footBrake;
-        IsReversing = drive < 0f || (forwardKmh < -directionSwitchKmh && gas <= Deadzone);
-        EngineLoad = drive > 0f ? drive / motorTorque : drive < 0f ? -drive / reverseTorque : 0f;
+        isBraking = footBrake;
+        isReversing = drive < 0f || (forwardKmh < -directionSwitchKmh && gas <= Deadzone);
+        engineLoad = drive > 0f ? drive / motorTorque : drive < 0f ? -drive / reverseTorque : 0f;
 
         wheelRL.motorTorque = drive;
         wheelRR.motorTorque = drive;
@@ -169,6 +171,6 @@ public class CarController : MonoBehaviour
             if (i >= 2 && input.Handbrake) wanted = Mathf.Max(wanted, handbrakeTorque);
             all[i].brakeTorque = wanted;
         }
-        AbsActive = releasing;
+        absActive = releasing;
     }
 }

@@ -1,0 +1,50 @@
+using TMPro;
+using UnityEngine;
+
+/// <summary>Shows "Now driving: TRUCK" for a few seconds after a vehicle switch (or why it was refused).</summary>
+public class VehicleNameDisplay : MonoBehaviour
+{
+    [SerializeField] VehicleSwitcher switcher;
+    [SerializeField] TextMeshProUGUI label;
+    [SerializeField] float showSeconds = 2.5f;
+
+    float left;
+
+    void Awake()
+    {
+        bool ok = Guard.Assigned(this, switcher, nameof(switcher)) & Guard.Assigned(this, label, nameof(label));
+        if (!ok) { enabled = false; return; }
+        label.text = "";
+    }
+
+    void OnEnable()
+    {
+        if (switcher == null) return;
+        switcher.Switched += OnSwitched;
+        switcher.Refused += OnRefused;
+    }
+
+    void OnDisable()
+    {
+        if (switcher == null) return;
+        switcher.Switched -= OnSwitched;
+        switcher.Refused -= OnRefused;
+    }
+
+    void OnSwitched(string vehicle) => Show($"Now driving: {vehicle.ToUpperInvariant()}   <size=70%>(V to change)</size>", Color.white);
+    void OnRefused(string why) => Show(why, new Color(1f, 0.75f, 0.2f));
+
+    void Show(string text, Color color)
+    {
+        label.text = text;
+        label.color = color;
+        left = showSeconds;
+    }
+
+    void Update()
+    {
+        if (left <= 0f) return;
+        left -= Time.unscaledDeltaTime;
+        if (left <= 0f) label.text = "";
+    }
+}

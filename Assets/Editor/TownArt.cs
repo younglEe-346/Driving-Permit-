@@ -326,6 +326,7 @@ public static class TownArt
         mat.enableInstancing = true;
         EditorUtility.SetDirty(mat);
 
+        RuntimeAnimatorController controller = CivilianAnimation.Build();
         var result = new List<GameObject>();
         foreach (string key in new[] { "a", "b", "c", "d" })
         {
@@ -375,14 +376,15 @@ public static class TownArt
             capsule.radius = 0.25f;
             go.AddComponent<Civilian>();
 
-            var anim = go.AddComponent<CivilianWalkAnim>();
+            // Step 5: an Animator walk blend tree driven by NavMeshAgent.velocity (no more sliding feet).
+            var animator = go.AddComponent<Animator>();
+            animator.runtimeAnimatorController = controller;
+            animator.applyRootMotion = false;                          // the NavMeshAgent moves them
+            animator.cullingMode = AnimatorCullingMode.CullCompletely;  // nothing to pay off screen
+            var anim = go.AddComponent<CivilianAnimator>();
             var so = new SerializedObject(anim);
             so.FindProperty("agent").objectReferenceValue = agent;
-            so.FindProperty("body").objectReferenceValue = go.transform.Find("Body").GetComponent<Renderer>();
-            so.FindProperty("legL").objectReferenceValue = go.transform.Find("Leg_L");
-            so.FindProperty("legR").objectReferenceValue = go.transform.Find("Leg_R");
-            so.FindProperty("armL").objectReferenceValue = go.transform.Find("Arm_L");
-            so.FindProperty("armR").objectReferenceValue = go.transform.Find("Arm_R");
+            so.FindProperty("walkClipSpeed").floatValue = CivilianAnimation.WalkSpeed;
             so.ApplyModifiedPropertiesWithoutUndo();
 
             result.Add(PrefabUtility.SaveAsPrefabAsset(go, $"{CivFolder}/{go.name}.prefab"));

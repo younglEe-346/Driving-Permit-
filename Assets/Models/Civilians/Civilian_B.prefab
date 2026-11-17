@@ -463,7 +463,8 @@ GameObject:
   - component: {fileID: 4753943661344704063}
   - component: {fileID: 6924799044895941384}
   - component: {fileID: 4736521354129386789}
-  - component: {fileID: 2447707866609615490}
+  - component: {fileID: 7199108516317676207}
+  - component: {fileID: 6276635471360644162}
   m_Layer: 0
   m_Name: Civilian_B
   m_TagString: Untagged
@@ -583,7 +584,29 @@ MonoBehaviour:
   thinkInterval: 0.25
   carSafeDistance: 22
   carMovingKmh: 3
---- !u!114 &2447707866609615490
+--- !u!95 &7199108516317676207
+Animator:
+  serializedVersion: 7
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7685065861035715359}
+  m_Enabled: 1
+  m_Avatar: {fileID: 0}
+  m_Controller: {fileID: 9100000, guid: 353a8d5cb372ad14dbfd0b80f3603835, type: 2}
+  m_CullingMode: 2
+  m_UpdateMode: 0
+  m_ApplyRootMotion: 0
+  m_LinearVelocityBlending: 0
+  m_StabilizeFeet: 0
+  m_AnimatePhysics: 0
+  m_WarningMessage: 
+  m_HasTransformHierarchy: 1
+  m_AllowConstantClipSamplingOptimization: 1
+  m_KeepAnimatorStateOnDisable: 0
+  m_WriteDefaultValuesOnDisable: 0
+--- !u!114 &6276635471360644162
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -592,14 +615,10 @@ MonoBehaviour:
   m_GameObject: {fileID: 7685065861035715359}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 0316ee43a92607d4cb9959b4dbc543a8, type: 3}
+  m_Script: {fileID: 11500000, guid: 39e366ef059a3d740b6c71316645110b, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: DrivingPermit.Runtime::CivilianWalkAnim
+  m_EditorClassIdentifier: DrivingPermit.Runtime::CivilianAnimator
   agent: {fileID: 8849945326168544564}
-  body: {fileID: 936410000093952074}
-  legL: {fileID: 63731234112235526}
-  legR: {fileID: 8093483017765435614}
-  armL: {fileID: 396166576946434904}
-  armR: {fileID: 5757871815925947907}
-  swingDeg: 28
-  stepsPerMetre: 1.35
+  walkClipSpeed: 1.4
+  minRate: 0.35
+  response: 8

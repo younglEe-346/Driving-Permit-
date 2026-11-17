@@ -17,7 +17,7 @@ using Object = UnityEngine.Object;
 /// what it generated before and rebuilds it. Menu: Driving Permit > Rebuild Town and Wire Scene.
 /// Batch: Unity -batchmode -executeMethod TownBuilder.BuildBatch
 /// </summary>
-public static class TownBuilder
+public static partial class TownBuilder
 {
     const string ScenePath = "Assets/Scenes/Town.unity";
     const string MatFolder = "Assets/Generated/Materials";
@@ -112,6 +112,7 @@ public static class TownBuilder
         CarRig car = SetupCar(actions);
         SetupCamera(car);
         ExamRig exam = SetupExam(car, bay, actions, out SessionInput session);
+        SetupVehicles(car, session);
         WorldRig world = SetupWorld(car, session, lightPools);
         SetupHud(car, exam, session, world);
         Debug.Log($"[TownBuilder] NavMesh baked: {navMesh.navMeshData.name}.");
@@ -1245,11 +1246,13 @@ public static class TownBuilder
         TextMeshProUGUI lightsLabel = UIText(hudRt, "Lights", new Vector2(0.5f, 0f), new Vector2(0f, 115f), new Vector2(320f, 40f), 24f, TextAlignmentOptions.Center, "LIGHTS OFF");
         TextMeshProUGUI status = UIText(hudRt, "Exam status", new Vector2(0f, 1f), new Vector2(30f, -25f), new Vector2(900f, 50f), 30f, TextAlignmentOptions.TopLeft, "EXAM 00:00.0");
         TextMeshProUGUI toast = UIText(hudRt, "Fault toast", new Vector2(0.5f, 1f), new Vector2(0f, -90f), new Vector2(1300f, 130f), 42f, TextAlignmentOptions.Top, "");
-        TextMeshProUGUI debug = UIText(hudRt, "Debug readouts", new Vector2(0f, 0f), new Vector2(30f, 30f), new Vector2(950f, 120f), 20f, TextAlignmentOptions.BottomLeft, "");
+        TextMeshProUGUI debug = UIText(hudRt, "Debug readouts", new Vector2(0f, 0f), new Vector2(30f, 30f), new Vector2(950f, 160f), 20f, TextAlignmentOptions.BottomLeft, "");
+        TextMeshProUGUI vehicleName = UIText(hudRt, "Vehicle name", new Vector2(0.5f, 0f), new Vector2(0f, 165f), new Vector2(900f, 50f), 32f, TextAlignmentOptions.Center, "");
         // Help sits under the minimap and its satnav panel (top-right, built by MinimapBuilder).
         TextMeshProUGUI help = UIText(hudRt, "Help", new Vector2(1f, 1f), new Vector2(-30f, -470f), new Vector2(560f, 420f), 18f, TextAlignmentOptions.TopRight,
             "<b>DRIVE</b> W/Z gas  S brake/reverse  A-D / Q-D steer\n" +
             "Space handbrake  X / C indicators  H horn  L lights\n" +
+            "V vehicle: car / truck / motorcycle (when stopped)\n" +
             "<b>EXAM</b> Enter finish  R restart\n" +
             "Park: reverse into the coned bay, stop, pull Space\n" +
             "<b>TEST</b> F1 30fps  F2 144fps  F3 free  F4 trip reset\n" +
@@ -1327,6 +1330,12 @@ public static class TownBuilder
         Set(debugHud, "controller", car.Root.GetComponent<CarController>());
         Set(debugHud, "stability", car.Root.GetComponent<VehicleStability>());
         Set(debugHud, "tyres", car.Root.GetComponentInChildren<TyreAudio>());
+        var switcher = car.Root.GetComponent<VehicleSwitcher>();
+        Require(switcher, "VehicleSwitcher on Car (SetupVehicles)");
+        Set(debugHud, "switcher", switcher);
+        var nameDisplay = hud.AddComponent<VehicleNameDisplay>();
+        Set(nameDisplay, "switcher", switcher);
+        Set(nameDisplay, "label", vehicleName);
 
         MinimapBuilder.Build(hudRt, car.State, world.Graphics, minimapLayer,
                              (1 << zonesLayer) | (1 << 5) | (1 << wheelsLayer));
