@@ -274,6 +274,110 @@ namespace DrivingPermit.Tests
             Assert.Less(abs[3], locked[3] * 0.6f, "ABS keeps the wheels rolling: short chirps, much less scrub on average");
         }
 
+        // ---------------------------------------------------------------- Step 3: minimap and route guidance
+
+        [UnityTest]
+        public IEnumerator Route_guidance_starts_with_the_first_instruction()
+        {
+            var nav = Object.FindFirstObjectByType<RouteNavigator>();
+            Assert.IsNotNull(nav, "RouteNavigator");
+            yield return null;
+            Assert.IsTrue(nav.Ready);
+            Assert.IsFalse(nav.OffRoute, "the car starts on the route");
+            Assert.AreEqual(Maneuver.Straight, nav.NextManeuver);
+            Assert.That(nav.DistanceToManeuver, Is.InRange(15f, 40f), "South Road crossing ahead");
+            Assert.Greater(nav.RemainingDistance, 600f, "whole exam route ahead");
+        }
+
+        [UnityTest]
+        public IEnumerator Minimap_shows_the_route_line_and_the_driving_camera_does_not()
+        {
+            var map = Object.FindFirstObjectByType<Minimap>();
+            Assert.IsNotNull(map, "Minimap");
+            int layer = LayerMask.NameToLayer("Minimap");
+            Assert.GreaterOrEqual(layer, 0, "Minimap layer");
+            Assert.AreEqual(0, Camera.main.cullingMask & (1 << layer), "driving camera hides the route line");
+
+            Camera mapCam = map.GetComponentInChildren<Camera>();
+            Assert.IsNotNull(mapCam.targetTexture, "minimap renders into a texture");
+            yield return null;
+            mapCam.Render();
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = mapCam.targetTexture;
+            int w = mapCam.targetTexture.width, h = mapCam.targetTexture.height;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply();
+            RenderTexture.active = previous;
+            int blue = 0;
+            foreach (Color32 c in tex.GetPixels32())
+                if (c.b > 200 && c.r < 110 && c.g > 120) blue++;
+            Object.Destroy(tex);
+            Debug.Log($"[Test] minimap {w}x{h}: {blue} route-line pixels");
+            Assert.Greater(blue, w * 2, "the blue route line is visible on the minimap");
+        }
+
+        /// <summary>Renders the driving view WITH the HUD into Screenshots/ (batch mode has no screen to capture).</summary>
+        static void SaveHudScreenshot(string file)
+        {
+            Canvas canvas = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).First(c => c.isRootCanvas);
+            Camera cam = Camera.main;
+            RenderMode mode = canvas.renderMode;
+            Camera oldCam = canvas.worldCamera;
+            var rt = new RenderTexture(1920, 1080, 24);
+            try
+            {
+                canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                canvas.worldCamera = cam;
+                canvas.planeDistance = 1f;
+                cam.targetTexture = rt;
+                Canvas.ForceUpdateCanvases();
+                foreach (var m in Object.FindObjectsByType<Minimap>(FindObjectsSortMode.None))
+                    m.GetComponentInChildren<Camera>().Render();
+                cam.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(1920, 1080, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, 1920, 1080), 0, 0);
+                tex.Apply();
+                string dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "Screenshots"));
+                if (System.IO.Directory.Exists(dir)) System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, file), tex.EncodeToPNG());
+                Object.Destroy(tex);
+            }
+            finally
+            {
+                RenderTexture.active = null;
+                cam.targetTexture = null;
+                canvas.renderMode = mode;
+                canvas.worldCamera = oldCam;
+                rt.Release();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Hud_screenshots_with_minimap()
+        {
+            yield return Simulate(0.5f);
+            SaveHudScreenshot("20_hud_minimap_start.png");
+            yield return Place(new Vector3(158f, 0.7f, 40f), 180f);   // East Street, STOP ahead
+            yield return Simulate(0.5f);
+            SaveHudScreenshot("21_hud_minimap_stop_ahead.png");
+            yield return Place(new Vector3(2f, 0.7f, 76f), 0f);       // just before the roundabout
+            yield return Simulate(0.5f);
+            SaveHudScreenshot("22_hud_minimap_roundabout.png");
+        }
+
+        [UnityTest]
+        public IEnumerator Route_guidance_follows_the_car_to_the_stop_sign()
+        {
+            var nav = Object.FindFirstObjectByType<RouteNavigator>();
+            yield return Place(new Vector3(158f, 0.7f, 60f), 180f);   // East Street southbound
+            yield return null;
+            Assert.IsFalse(nav.OffRoute);
+            Assert.AreEqual(Maneuver.Stop, nav.NextManeuver);
+            Assert.That(nav.DistanceToManeuver, Is.InRange(45f, 60f));
+            Assert.That(nav.Instruction, Does.Contain("STOP"));
+        }
+
         [UnityTest]
         public IEnumerator Civilians_spawn_on_the_pavement_navmesh()
         {

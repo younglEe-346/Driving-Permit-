@@ -41,6 +41,7 @@ public static class TownBuilder
     static readonly Dictionary<string, Material> Mats = new Dictionary<string, Material>();
     static int zonesLayer;
     static int wheelsLayer;
+    static int minimapLayer;
     static Transform town;
     static System.Random rng;
 
@@ -76,6 +77,7 @@ public static class TownBuilder
 
         zonesLayer = EnsureLayer("Zones");
         wheelsLayer = EnsureLayer("CarWheels");
+        minimapLayer = EnsureLayer("Minimap");
         IgnoreLayerCollision(wheelsLayer, zonesLayer);
         TownArt.MakeTextures();
         CreateMaterials();
@@ -1241,7 +1243,8 @@ public static class TownBuilder
         TextMeshProUGUI status = UIText(hudRt, "Exam status", new Vector2(0f, 1f), new Vector2(30f, -25f), new Vector2(900f, 50f), 30f, TextAlignmentOptions.TopLeft, "EXAM 00:00.0");
         TextMeshProUGUI toast = UIText(hudRt, "Fault toast", new Vector2(0.5f, 1f), new Vector2(0f, -90f), new Vector2(1300f, 130f), 42f, TextAlignmentOptions.Top, "");
         TextMeshProUGUI debug = UIText(hudRt, "Debug readouts", new Vector2(0f, 0f), new Vector2(30f, 30f), new Vector2(950f, 120f), 20f, TextAlignmentOptions.BottomLeft, "");
-        TextMeshProUGUI help = UIText(hudRt, "Help", new Vector2(1f, 1f), new Vector2(-30f, -25f), new Vector2(560f, 420f), 18f, TextAlignmentOptions.TopRight,
+        // Help sits under the minimap and its satnav panel (top-right, built by MinimapBuilder).
+        TextMeshProUGUI help = UIText(hudRt, "Help", new Vector2(1f, 1f), new Vector2(-30f, -470f), new Vector2(560f, 420f), 18f, TextAlignmentOptions.TopRight,
             "<b>DRIVE</b> W/Z gas  S brake/reverse  A-D / Q-D steer\n" +
             "Space handbrake  X / C indicators  H horn  L lights\n" +
             "<b>EXAM</b> Enter finish  R restart\n" +
@@ -1321,6 +1324,9 @@ public static class TownBuilder
         Set(debugHud, "controller", car.Root.GetComponent<CarController>());
         Set(debugHud, "stability", car.Root.GetComponent<VehicleStability>());
         Set(debugHud, "tyres", car.Root.GetComponentInChildren<TyreAudio>());
+
+        MinimapBuilder.Build(hudRt, car.State, world.Graphics, minimapLayer,
+                             (1 << zonesLayer) | (1 << 5) | (1 << wheelsLayer));
     }
 
     static TextMeshProUGUI UIText(RectTransform parent, string textName, Vector2 anchor, Vector2 pos, Vector2 size, float fontSize,
