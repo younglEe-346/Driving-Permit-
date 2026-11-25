@@ -3,14 +3,17 @@ using UnityEngine;
 
 /// <summary>
 /// Motorcycle physics on two WheelColliders (front steers and brakes, rear drives and brakes).
-/// A real bike stays up because the rider steers under it; a game bike that may fall over would
-/// make the driving exam a balancing game. So, like most driving games:
-///   * the physics body is kept upright by a roll stabiliser (angular acceleration towards 0 deg
-///     roll, with damping), so it can never tip over, and the centre of mass is low;
-///   * the model and the rider lean visually into the turn by the angle a real bike needs:
-///     lean = atan(speed x yaw rate / g);
-///   * speed-dependent steering (SteeringLimit) and ABS on both wheels (AbsChannel) as on the car;
-///   * the rider puts a foot down when the bike stops.
+/// It rides like a bike, not like a car on two wheels:
+///   * the steering keys ask for a LEAN; the bike rolls into it with inertia and the lean sets the
+///     front-wheel angle of a balanced turn (<see cref="BikeLean"/>): at speed you lean a lot and
+///     the bars barely move; at walking pace there is no lean and the bars turn directly;
+///   * the bars push briefly the other way as a lean starts (countersteer, visual);
+///   * the nose dips under braking and squats under throttle (fork and shock, visual);
+///   * the rider tucks in at speed and hangs into the turn a little; puts a foot down when stopped;
+///   * most of the braking is on the front wheel, engine braking on the rear only, ABS on both
+///     wheels, and the rear wheel's spin is held in check under throttle (traction control).
+/// A game bike that could fall over would make the exam a balancing game, so the physics body is
+/// kept upright by a roll stabiliser and only the model and rider lean.
 /// </summary>
 public class BikeController : VehicleDrive
 {
@@ -26,6 +29,8 @@ public class BikeController : VehicleDrive
     [SerializeField] Transform steerPivot;
     [SerializeField] Transform frontWheelMesh;
     [SerializeField] Transform rearWheelMesh;
+    [Tooltip("Optional: the rider's upper body, pivot at the pelvis. Tucks in at speed, hangs into turns.")]
+    [SerializeField] Transform riderPivot;
     [Tooltip("The rider's left leg (pivot at the hip, shin parented to it): swings out to put a foot down when stopped. Rotation in the parent (lean pivot) axes.")]
     [SerializeField] Transform footDownLeg;
     [SerializeField] Vector3 footDownEuler = new Vector3(15f, 0f, -20f);
@@ -42,9 +47,10 @@ public class BikeController : VehicleDrive
     [SerializeField] float directionSwitchKmh = 1f;
 
     [Header("Brakes")]
-    [SerializeField] float frontBrakeTorque = 700f;
-    [SerializeField] float rearBrakeTorque = 350f;
-    [SerializeField] float idleBrakeTorque = 25f;
+    [SerializeField] float frontBrakeTorque = 760f;
+    [SerializeField] float rearBrakeTorque = 300f;
+    [Tooltip("Engine braking off the throttle, rear wheel only (N·m).")]
+    [SerializeField] float engineBrakeTorque = 70f;
     [Tooltip("Handbrake key = rear brake lever.")]
     [SerializeField] float handbrakeTorque = 500f;
 
@@ -55,31 +61,52 @@ public class BikeController : VehicleDrive
     [Range(0f, 1f)] [SerializeField] float absReleaseFraction = 0.3f;
     [SerializeField] float absMinKmh = 6f;
 
-    [Header("Steering (speed-dependent)")]
+    [Header("Traction control (rear wheel)")]
+    [Tooltip("Rolling slip above which the throttle is cut back.")]
+    [SerializeField] float tractionSlip = 0.25f;
+
+    [Header("Steering: lean first, the lean sets the turn")]
+    [Tooltip("Hard limit on the front wheel angle at low speed (deg).")]
     [SerializeField] float maxSteerAngle = 30f;
+    [Tooltip("Hard limit at high speed (deg): a safety net, the lean model needs far less.")]
     [SerializeField] float minSteerAngle = 4f;
     [SerializeField] float lowSpeedKmh = 8f;
     [SerializeField] float highSpeedKmh = 70f;
-    [SerializeField] float steerSpeed = 100f;
+    [SerializeField] float maxLeanDeg = 42f;
+    [Tooltip("Speed from which the full lean is allowed (km/h).")]
+    [SerializeField] float fullLeanKmh = 35f;
+    [Tooltip("How fast the bike rolls into a lean (1/s).")]
+    [SerializeField] float rollResponse = 7f;
+    [Tooltip("Fastest roll, deg/s.")]
+    [SerializeField] float maxRollRate = 90f;
+    [Tooltip("Axle to axle (m); 0 = measured from the wheel colliders.")]
+    [SerializeField] float wheelbase = 0f;
 
     [Header("Balance")]
     [Tooltip("How hard the body is pulled back upright (1/s²).")]
     [SerializeField] float uprightStiffness = 120f;
     [Tooltip("Damping of the roll rate (1/s).")]
     [SerializeField] float uprightDamping = 18f;
-    [SerializeField] float maxLeanDeg = 42f;
-    [Tooltip("How fast the visual lean follows (1/s).")]
-    [SerializeField] float leanResponse = 6f;
     [SerializeField] float footDownKmh = 3f;
+
+    [Header("Suspension and rider (visual)")]
+    [Tooltip("Nose-down pitch per m/s² of braking (deg); squat under throttle is half of it.")]
+    [SerializeField] float pitchPerAccel = 0.6f;
+    [SerializeField] float maxDiveDeg = 4f;
+    [Tooltip("Rider leans forward this much at high speed (deg).")]
+    [SerializeField] float tuckDeg = 9f;
+    [Tooltip("Rider hangs into the turn: extra roll per degree of bike lean.")]
+    [SerializeField] float hangIn = 0.18f;
 
     const float Deadzone = 0.05f;
     const float MsToKmh = 3.6f;
 
     Rigidbody rb;
     SteeringLimit steering;
+    BikeLean leanModel;
     AbsChannel absFront, absRear;
-    float steerAngle, lean, spinFront, spinRear, foot;
-    Quaternion steerRest, frontRest, rearRest, legRest;
+    float steerAngle, barAngle, lean, spinFront, spinRear, foot, pitch, accel, lastSpeed, tuck;
+    Quaternion steerRest, frontRest, rearRest, legRest, riderRest;
     bool isBraking, isReversing, absActive;
     float engineLoad, steerLimit, brakeEffort;
 
@@ -93,7 +120,11 @@ public class BikeController : VehicleDrive
     public override float SteerLimit => steerLimit;
     public override float SteerAngle => steerAngle;
     /// <summary>Visual lean, degrees (positive = leaning right).</summary>
-    public float LeanDegrees => lean;
+    public override float LeanDegrees => lean;
+    /// <summary>Handlebar angle shown, degrees (includes the countersteer push).</summary>
+    public float BarAngle => barAngle;
+    /// <summary>Visual pitch, degrees (positive = nose down under braking).</summary>
+    public float PitchDegrees => pitch;
     /// <summary>Physical roll of the body, degrees (the stabiliser keeps it near 0).</summary>
     public float BodyRollDegrees => Mathf.DeltaAngle(0f, rb != null ? rb.rotation.eulerAngles.z : 0f);
 
@@ -107,34 +138,51 @@ public class BikeController : VehicleDrive
                 & Guard.Assigned(this, steerPivot, nameof(steerPivot));
         if (!ok) { enabled = false; return; }
         steering = new SteeringLimit(lowSpeedKmh, highSpeedKmh, maxSteerAngle, minSteerAngle);
+        float l = wheelbase > 0f ? wheelbase
+                : Vector3.Distance(frontWheel.transform.position, rearWheel.transform.position);
+        leanModel = new BikeLean(maxLeanDeg, Mathf.Max(l, 0.8f), maxSteerAngle, 6f, fullLeanKmh, rollResponse, maxRollRate);
         absFront = new AbsChannel(absSlipLimit, absReleaseSeconds, absReleaseFraction, absMinKmh);
         absRear = new AbsChannel(absSlipLimit, absReleaseSeconds, absReleaseFraction, absMinKmh);
         steerRest = steerPivot.localRotation;
         if (frontWheelMesh != null) frontRest = frontWheelMesh.localRotation;
         if (rearWheelMesh != null) rearRest = rearWheelMesh.localRotation;
         if (footDownLeg != null) legRest = footDownLeg.localRotation;
+        if (riderPivot != null) riderRest = riderPivot.localRotation;
     }
 
     void OnEnable()
     {
         if (rb == null) rb = GetComponentInParent<Rigidbody>();
         rb.centerOfMass = rb.transform.InverseTransformPoint(transform.TransformPoint(centerOfMass));
-        lean = 0f;
+        lean = pitch = accel = 0f;
+        lastSpeed = 0f;
+        leanModel?.Reset();
     }
 
     void FixedUpdate()
     {
         float forwardKmh = Vector3.Dot(rb.linearVelocity, rb.transform.forward) * MsToKmh;
-        Steer(Mathf.Abs(forwardKmh));
+        Steer(forwardKmh);
         Pedals(forwardKmh);
         Balance();
+
+        // longitudinal acceleration, smoothed (for the fork dive / squat)
+        float dt = Time.fixedDeltaTime;
+        float v = forwardKmh / MsToKmh;
+        accel = Mathf.Lerp(accel, (v - lastSpeed) / dt, 1f - Mathf.Exp(-8f * dt));
+        lastSpeed = v;
     }
 
-    void Steer(float speedKmh)
+    void Steer(float forwardKmh)
     {
+        float speedKmh = Mathf.Abs(forwardKmh);
         steerLimit = steering.MaxAngle(speedKmh);
-        float target = Mathf.Clamp(input.Steer, -1f, 1f) * steerLimit;
-        steerAngle = Mathf.MoveTowards(steerAngle, target, steerSpeed * Time.fixedDeltaTime);
+        // reversing (pushing it back with the feet): just turn the bars
+        float input01 = Mathf.Clamp(input.Steer, -1f, 1f);
+        leanModel.Step(forwardKmh < -1f ? 0f : input01, speedKmh, Time.fixedDeltaTime);
+        float wanted = forwardKmh < -1f ? input01 * maxSteerAngle : leanModel.Steer;
+        steerAngle = Mathf.Clamp(wanted, -steerLimit, steerLimit);
+        barAngle = forwardKmh < -1f ? steerAngle : Mathf.Clamp(leanModel.BarAngle, -maxSteerAngle, maxSteerAngle);
         frontWheel.steerAngle = steerAngle;
     }
 
@@ -145,7 +193,13 @@ public class BikeController : VehicleDrive
         bool footBrake = false;
         if (pedal > Deadzone && forwardKmh > directionSwitchKmh) { brake = pedal; footBrake = true; }
         else if (gas > Deadzone && forwardKmh < -directionSwitchKmh) { brake = gas; footBrake = true; }
-        else if (gas > Deadzone) drive = motorTorque * gas;
+        else if (gas > Deadzone)
+        {
+            drive = motorTorque * gas;
+            // traction control: a spinning rear wheel gets less torque (and the slide is caught)
+            float spin = Slip(rearWheel);
+            if (spin > tractionSlip) drive *= Mathf.Clamp01(1f - (spin - tractionSlip) * 4f);
+        }
         else if (pedal > Deadzone) drive = forwardKmh > -maxReverseKmh ? -reverseTorque * pedal : 0f;
 
         isBraking = footBrake;
@@ -155,8 +209,8 @@ public class BikeController : VehicleDrive
         rearWheel.motorTorque = drive;
 
         float speed = Mathf.Abs(forwardKmh), dt = Time.fixedDeltaTime;
-        float front = footBrake ? frontBrakeTorque * brake : (drive == 0f ? idleBrakeTorque : 0f);
-        float rear = footBrake ? rearBrakeTorque * brake : (drive == 0f ? idleBrakeTorque : 0f);
+        float front = footBrake ? frontBrakeTorque * brake : 0f;
+        float rear = footBrake ? rearBrakeTorque * brake : (drive == 0f ? engineBrakeTorque : 0f);
         if (absEnabled)
         {
             float f = absFront.Torque(footBrake ? front : 0f, Slip(frontWheel), speed, dt);
@@ -188,13 +242,25 @@ public class BikeController : VehicleDrive
     {
         float dt = Time.deltaTime;
         float v = Vector3.Dot(rb.linearVelocity, rb.transform.forward);
-        float yawRate = rb.angularVelocity.y;                         // + = turning right
-        float target = Mathf.Abs(v) > 1f ? Mathf.Atan(v * yawRate / 9.81f) * Mathf.Rad2Deg : 0f;
-        target = Mathf.Clamp(target, -maxLeanDeg, maxLeanDeg);
-        lean = Mathf.Lerp(lean, target, 1f - Mathf.Exp(-leanResponse * dt));
-        leanPivot.localRotation = Quaternion.Euler(0f, 0f, -lean);    // + lean = top to the right
+        float speedKmh = Mathf.Abs(v) * MsToKmh;
+        // the model's lean (it already has roll inertia); a light smoothing hides the physics step
+        lean = Mathf.Lerp(lean, leanModel.Lean, 1f - Mathf.Exp(-25f * dt));
+        // fork dive under braking, a little squat under throttle
+        float wantedPitch = accel < 0f ? Mathf.Min(-accel * pitchPerAccel, maxDiveDeg)
+                                       : -Mathf.Min(accel * pitchPerAccel * 0.5f, maxDiveDeg * 0.5f);
+        if (speedKmh < 1f) wantedPitch = 0f;
+        pitch = Mathf.Lerp(pitch, wantedPitch, 1f - Mathf.Exp(-6f * dt));
+        leanPivot.localRotation = Quaternion.Euler(pitch, 0f, -lean);     // + lean = top to the right
 
-        steerPivot.localRotation = steerRest * Quaternion.Euler(0f, steerAngle, 0f);
+        steerPivot.localRotation = steerRest * Quaternion.Euler(0f, barAngle, 0f);
+
+        if (riderPivot != null)
+        {
+            // tuck in at speed (and a little more under hard throttle), hang into the turn
+            float wantedTuck = tuckDeg * Mathf.Clamp01((speedKmh - 25f) / 55f) + Mathf.Clamp(accel, 0f, 3f);
+            tuck = Mathf.Lerp(tuck, wantedTuck, 1f - Mathf.Exp(-3f * dt));
+            riderPivot.localRotation = Quaternion.Euler(tuck, 0f, -lean * hangIn) * riderRest;
+        }
         spinFront = (spinFront + frontWheel.rpm * 6f * dt) % 360f;
         spinRear = (spinRear + rearWheel.rpm * 6f * dt) % 360f;
         if (frontWheelMesh != null) frontWheelMesh.localRotation = Quaternion.Euler(spinFront, 0f, 0f) * frontRest;

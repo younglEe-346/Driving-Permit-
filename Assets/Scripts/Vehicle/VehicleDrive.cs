@@ -22,4 +22,6 @@ public abstract class VehicleDrive : MonoBehaviour
     public abstract float SteerLimit { get; }
     /// <summary>Current steering angle of the front wheel(s), degrees, positive = right.</summary>
     public abstract float SteerAngle { get; }
+    /// <summary>How far the vehicle (model) leans into a turn, degrees, positive = right. Only a motorcycle leans.</summary>
+    public virtual float LeanDegrees => 0f;
 }

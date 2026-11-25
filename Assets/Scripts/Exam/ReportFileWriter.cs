@@ -9,6 +9,8 @@ public class ReportFileWriter : MonoBehaviour
     [SerializeField] ExamRunner runner;
 
     public string LastPath { get; private set; }
+    /// <summary>The report behind <see cref="LastPath"/> (listeners of runner.Finished run in any order).</summary>
+    public ExamReport LastReport { get; private set; }
     public event Action<string> Saved;
 
     void Awake() => Guard.Assigned(this, runner, nameof(runner));
@@ -25,6 +27,7 @@ public class ReportFileWriter : MonoBehaviour
             Directory.CreateDirectory(dir);
             LastPath = Path.Combine(dir, $"report_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
             File.WriteAllText(LastPath, text);
+            LastReport = report;
             Debug.Log("[Report] saved to " + LastPath);
             Saved?.Invoke(LastPath);
         }

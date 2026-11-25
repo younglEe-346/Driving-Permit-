@@ -23,6 +23,8 @@ public class CameraFollow : MonoBehaviour
     [SerializeField] float positionSmooth = 6f;
     [SerializeField] float rotationSmooth = 4f;
     [SerializeField] float chaseFov = 60f;
+    [Tooltip("Chase view rolls with a leaning vehicle by this share of its lean (motorcycle).")]
+    [SerializeField, Range(0f, 1f)] float chaseLeanFollow = 0.3f;
     [Header("Driver / Front")]
     [SerializeField] float driverFov = 68f;
     [SerializeField] float frontFov = 64f;
@@ -41,7 +43,9 @@ public class CameraFollow : MonoBehaviour
     float chaseNear;
     View view = View.Chase;
     Quaternion smoothedTilt = Quaternion.identity;
-    float headYaw;
+    Quaternion chaseLook = Quaternion.identity;
+    float headYaw, chaseRoll;
+    VehicleDrive leaner;
 
     public View Current => view;
     public Camera Camera => cam;
@@ -65,6 +69,9 @@ public class CameraFollow : MonoBehaviour
 
     void OnEnable() { if (session != null) session.CameraPressed += NextView; }
     void OnDisable() { if (session != null) session.CameraPressed -= NextView; }
+
+    /// <summary>The vehicle now driven (the chase view rolls with its lean).</summary>
+    public void SetVehicle(VehicleDrive drive) => leaner = drive;
 
     /// <summary>A bigger or smaller vehicle: move the chase camera further back / closer.</summary>
     public void SetView(Vector3 newOffset, float newLookHeight)
@@ -111,6 +118,8 @@ public class CameraFollow : MonoBehaviour
             Quaternion yaw = Quaternion.Euler(0f, target.eulerAngles.y, 0f);
             transform.position = target.position + yaw * offset;
             transform.rotation = Quaternion.LookRotation(target.position + Vector3.up * lookHeight - transform.position);
+            chaseLook = transform.rotation;
+            chaseRoll = 0f;
         }
         if (enabled && target != null) LateUpdate();
         ViewChanged?.Invoke(v);
@@ -134,7 +143,11 @@ public class CameraFollow : MonoBehaviour
 
         Vector3 lookAt = target.position + Vector3.up * lookHeight;
         Quaternion wantedRot = Quaternion.LookRotation(lookAt - transform.position);
-        transform.rotation = Quaternion.Slerp(transform.rotation, wantedRot, rotT);
+        chaseLook = Quaternion.Slerp(chaseLook, wantedRot, rotT);
+        // a leaning motorcycle: the view leans part of the way with it
+        float wantedRoll = leaner != null ? leaner.LeanDegrees * chaseLeanFollow : 0f;
+        chaseRoll = Mathf.Lerp(chaseRoll, wantedRoll, rotT);
+        transform.rotation = chaseLook * Quaternion.Euler(0f, 0f, -chaseRoll);
     }
 
     void Mounted(Transform anchor, float dt)

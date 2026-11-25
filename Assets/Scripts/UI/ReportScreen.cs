@@ -67,6 +67,8 @@ public class ReportScreen : MonoBehaviour
         seriousText.text = d.SeriousCount.ToString();
         faultsText.text = FaultLines(report);
         savedText.text = "";
+        // the file writer also listens to Finished and may have saved (and announced) this report already
+        if (fileWriter != null && fileWriter.LastReport == report && fileWriter.LastPath != null) ShowPath(fileWriter.LastPath);
         if (hudWidgets != null) { hudWidgets.alpha = 0f; hudWidgets.blocksRaycasts = false; }
         panel.SetActive(true);
         faultMap.Show(report.Faults);

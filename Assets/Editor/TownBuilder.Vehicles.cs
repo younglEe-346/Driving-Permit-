@@ -672,12 +672,18 @@ public static partial class TownBuilder
         Transform thighL = Part(model, "Rider_ThighL"), thighR = Part(model, "Rider_ThighR");
         Part(model, "Rider_ShinL").SetParent(thighL, true);
         Part(model, "Rider_ShinR").SetParent(thighR, true);
+        // the rider's upper body pivots at the pelvis (between the hips): tuck and hang-in
+        Transform riderPivot = new GameObject("RiderPivot").transform;
+        riderPivot.SetParent(lean, false);
+        riderPivot.position = (thighL.position + thighR.position) * 0.5f;
+        riderPivot.rotation = kit.rotation;
 
         foreach (string n in new[] { "Bike_Fork", "Wheel_F", "HeadlampGlow", "Indicator_FL", "Indicator_FR" })
             Part(model, n).SetParent(steer, true);
         foreach (string n in new[] { "Bike_Body", "Wheel_R", "TailLamp", "Indicator_RL", "Indicator_RR",
                                      "Rider_Body", "Rider_ThighL", "Rider_ThighR" })
             Part(model, n).SetParent(lean, true);
+        Part(lean, "Rider_Body").SetParent(riderPivot, true);
         Require(model.childCount == 0 ? model : null, "every motorcycle part moved under the pivots");
         Object.DestroyImmediate(model.gameObject);
 
@@ -701,6 +707,7 @@ public static partial class TownBuilder
         Set(drive, "frontWheelMesh", frontMesh);
         Set(drive, "rearWheelMesh", rearMesh);
         Set(drive, "footDownLeg", thighL);
+        Set(drive, "riderPivot", riderPivot);
 
         RearLamps(kitGo, drive, car, new[] { Part(lean, "TailLamp").GetComponent<Renderer>() }, new Renderer[0]);
         Blinkers(kitGo, car, new[] { Part(steer, "Indicator_FL"), Part(lean, "Indicator_RL") },
@@ -728,7 +735,7 @@ public static partial class TownBuilder
             FrontEye = Eye(lean, kit, "Front camera", BikeFrontEye, 5f),
             DriverRoll = 0.35f,
             DriverFov = 75f,                                  // wide enough to see the bars and mirrors
-            HideInDriverView = new[] { Part(lean, "Rider_Body").gameObject, thighL.gameObject, thighR.gameObject },
+            HideInDriverView = new[] { Part(riderPivot, "Rider_Body").gameObject, thighL.gameObject, thighR.gameObject },
         };
     }
 }

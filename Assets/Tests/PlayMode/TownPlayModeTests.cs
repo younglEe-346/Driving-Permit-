@@ -1654,6 +1654,77 @@ namespace DrivingPermit.Tests
         static T Get<T>(Object target, string field) where T : Object =>
             (T)target.GetType().GetField(field, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(target);
 
+        // ---------------------------------------------------------------- Round 2 step 5: the motorcycle rides like a bike
+
+        [UnityTest]
+        public IEnumerator Motorcycle_leans_first_turns_from_the_lean_and_dives_under_braking()
+        {
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnPadIn(2, new Vector3(3000f, 0.9f, 2500f));
+                var bike = (BikeController)Switcher().Drive;
+                Camera cam = Camera.main;
+                yield return Accelerate(kb, 45f);
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+                yield return Simulate(0.3f);
+
+                // right turn: bars push left first, the bike rolls, then the heading changes
+                float minBar = 0f, tLean15 = -1f, tYaw = -1f, maxCamRoll = 0f;
+                var radii = new List<float>();
+                for (float t = 0f; t < 3f; t += Time.fixedDeltaTime)
+                {
+                    InputSystem.QueueStateEvent(kb, car.SpeedKmh < 40f ? new KeyboardState(Key.W, Key.D) : new KeyboardState(Key.D));
+                    yield return new WaitForFixedUpdate();
+                    if (t < 0.3f) minBar = Mathf.Min(minBar, bike.BarAngle);
+                    if (tLean15 < 0f && bike.LeanDegrees > 15f) tLean15 = t;
+                    float yawRate = body.angularVelocity.y;                      // rad/s
+                    if (tYaw < 0f && yawRate * Mathf.Rad2Deg > 10f) tYaw = t;
+                    if (t > 2f && yawRate > 0.05f)
+                    {
+                        float v = car.SpeedKmh / 3.6f;
+                        radii.Add(v / yawRate);
+                        float balanced = v * v / (9.81f * Mathf.Tan(bike.LeanDegrees * Mathf.Deg2Rad));
+                        radii.Add(balanced);
+                    }
+                    maxCamRoll = Mathf.Max(maxCamRoll, Mathf.Abs(Mathf.DeltaAngle(0f, cam.transform.eulerAngles.z)));
+                }
+                SaveHudScreenshot("48_motorcycle_leaning_chase.png");
+                float driven = 0f, balancedR = 0f;
+                for (int i = 0; i < radii.Count; i += 2) { driven += radii[i]; balancedR += radii[i + 1]; }
+                driven /= radii.Count / 2;
+                balancedR /= radii.Count / 2;
+
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.W));
+                for (float t = 0f; t < 6f && car.SpeedKmh < 70f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                float speedBeforeBrake = car.SpeedKmh;
+                float maxDive = 0f;
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.S));
+                for (float t = 0f; t < 1.2f; t += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    maxDive = Mathf.Max(maxDive, bike.PitchDegrees);
+                }
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+
+                Debug.Log($"[Test] motorcycle: countersteer {minBar:0.0} deg, lean 15 deg at {tLean15:0.00} s, yaw 10 deg/s at {tYaw:0.00} s, " +
+                          $"radius driven {driven:0.0} m vs balanced {balancedR:0.0} m, chase cam roll {maxCamRoll:0.0} deg, " +
+                          $"dive {maxDive:0.0} deg braking from {speedBeforeBrake:0} km/h");
+                Assert.Less(minBar, -1f, "countersteer: bars push left to start a right lean");
+                Assert.Greater(tLean15, 0f, "leans over");
+                Assert.Greater(tYaw, 0f, "turns");
+                Assert.LessOrEqual(tLean15, tYaw + 0.1f, "the lean leads the turn");
+                Assert.AreEqual(balancedR, driven, balancedR * 0.35f, "the path matches the lean (balanced turn)");
+                Assert.Greater(maxCamRoll, 3f, "chase view leans part of the way with the bike");
+                Assert.Greater(maxDive, 2f, "the fork dives under braking");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
         sealed class ScriptedRule : IRule
         {
             public string Name => "Scripted";

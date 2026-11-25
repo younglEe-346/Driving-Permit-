@@ -147,6 +147,7 @@ public class VehicleSwitcher : MonoBehaviour
         {
             cameraFollow.SetView(k.cameraOffset, k.cameraLookHeight);
             cameraFollow.SetAnchors(k.driverEye, k.frontEye, k.driverRoll, k.driverFov);
+            cameraFollow.SetVehicle(k.drive);
             ShowCockpit(k, cameraFollow.Current == CameraFollow.View.Driver);   // also right at Awake
         }
         else ShowCockpit(k, false);
