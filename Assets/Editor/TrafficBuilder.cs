@@ -384,6 +384,7 @@ public static class TrafficBuilder
             var instance = (GameObject)PrefabUtility.InstantiatePrefab(model, root.transform);
             PrefabUtility.UnpackPrefabInstance(instance, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
             instance.name = "Model";
+            TownBuilder.StripCockpit(instance);
             Transform M(string n)
             {
                 Transform t = instance.transform.Find(n);

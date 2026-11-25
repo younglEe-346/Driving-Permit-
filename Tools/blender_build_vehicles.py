@@ -58,6 +58,13 @@ PALETTE = {
     "exhaust":  (0.38, 0.38, 0.40),   # 24
     "chassis":  (0.12, 0.12, 0.13),   # 25
     "cabdark":  (0.62, 0.28, 0.06),   # 26 lower cab panels
+    # truck cockpit (driver's view)
+    "dash":     (0.14, 0.14, 0.15),   # 27
+    "headliner": (0.58, 0.57, 0.54),  # 28
+    "doorcard": (0.36, 0.37, 0.39),   # 29
+    "needle":   (0.98, 0.36, 0.08),   # 30
+    "gauge":    (0.03, 0.03, 0.04),   # 31
+    "white":    (0.97, 0.97, 0.97),   # 32
 }
 INDEX = {n: i for i, n in enumerate(PALETTE)}
 GROUND = -0.60
@@ -114,12 +121,11 @@ class Builder:
         c = colors or {}
         p = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
              (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
-        self.face([p[0], p[1], p[2], p[3]], c.get("back", color))
-        self.face([p[5], p[4], p[7], p[6]], c.get("front", color))
-        self.face([p[4], p[0], p[3], p[7]], c.get("left", color))
-        self.face([p[1], p[5], p[6], p[2]], c.get("right", color))
-        self.face([p[3], p[2], p[6], p[7]], c.get("top", color))
-        self.face([p[4], p[5], p[1], p[0]], c.get("bottom", color))
+        for side, q in (("back", (0, 1, 2, 3)), ("front", (5, 4, 7, 6)), ("left", (4, 0, 3, 7)),
+                        ("right", (1, 5, 6, 2)), ("top", (3, 2, 6, 7)), ("bottom", (4, 5, 1, 0))):
+            col = c.get(side, color)
+            if col is not None:                   # None: leave that side open
+                self.face([p[i] for i in q], col)
 
     def mbox(self, x0, x1, y0, y1, z0, z1, color, colors=None):
         """Mirrored pair of boxes: x0..x1 on the right, -x1..-x0 on the left."""
@@ -241,12 +247,14 @@ def build_truck(mat):
     b.mbox(0.70, 0.84, -0.02, 0.42, 1.82, 2.88, "black")                    # wheel wells
     b.mbox(0.84, 1.24, 0.42, 0.50, 1.80, 2.90, "black")                     # front mudguards
     # cab: upper part with a raked windscreen
-    prof = [(1.60, 1.05), (3.42, 1.05), (3.12, 2.25), (1.60, 2.25)]
+    prof = [(1.60, 1.05), (3.42, 1.05), (3.08, 2.45), (1.60, 2.45)]
     b.prism_x(prof, -1.18, 1.18, "cab", ["cab", "glass", "cab", "cab"])
-    b.mbox(1.18, 1.19, 1.25, 2.02, 2.05, 2.98, "glass")                     # side windows
-    b.mbox(1.19, 1.20, 0.10, 1.95, 1.98, 2.00, "black")                     # door gaps
-    b.box(-1.10, 1.10, 2.25, 2.40, 1.70, 3.00, "cab", {"front": "cabdark"})  # roof cap
-    b.box(-0.60, 0.60, 2.40, 2.46, 2.70, 2.90, "amber")                     # roof marker bar
+    # side windows: no inner face, so the driver sees out through them
+    b.box(1.18, 1.19, 1.25, 2.22, 2.05, 2.98, "glass", {"left": None})
+    b.box(-1.19, -1.18, 1.25, 2.22, 2.05, 2.98, "glass", {"right": None})
+    b.mbox(1.19, 1.20, 0.10, 2.15, 1.98, 2.00, "black")                     # door gaps
+    b.box(-1.10, 1.10, 2.45, 2.60, 1.70, 2.96, "cab", {"front": "cabdark"})  # roof cap
+    b.box(-0.60, 0.60, 2.60, 2.66, 2.66, 2.86, "amber")                     # roof marker bar
     # face: grille, bumper, plate
     b.box(-0.70, 0.70, 0.45, 0.98, 3.42, 3.45, "black")
     for y in (0.55, 0.68, 0.81):
@@ -257,9 +265,9 @@ def build_truck(mat):
     for s in (-1, 1):
         b.beam((s * 1.18, 1.55, 3.00), (s * 1.42, 1.70, 3.05), 0.05, 0.05, "black")
         x0, x1 = sorted((s * 1.38, s * 1.48))
-        b.box(x0, x1, 1.45, 1.95, 3.00, 3.08, "black")
+        b.box(x0, x1, 1.45, 1.95, 3.00, 3.08, "black", {"back": "lens"})       # glass faces the driver
     # exhaust stack and fuel tank
-    b.box(1.00, 1.12, 0.90, 2.70, 1.46, 1.58, "chrome")
+    b.box(1.00, 1.12, 0.90, 2.90, 1.46, 1.58, "chrome")
     b.box(-1.02, -0.62, -0.12, 0.34, 0.25, 1.25, "chrome")
     # cargo box with a stripe and rear doors
     b.box(-1.25, 1.25, 0.50, 2.80, -3.65, 1.45, "box", {"bottom": "chassis"})
@@ -294,7 +302,104 @@ def build_truck(mat):
         objs.append(lamp("ReverseLamp_" + side, x0, x1, 0.56, 0.74, -3.665, -3.65, "reverse", mat))
         x0, x1 = sorted((s * 1.06, s * 1.22))
         objs.append(lamp("Indicator_R" + side, x0, x1, 0.56, 0.74, -3.665, -3.65, "amber", mat))
+    objs.append(truck_cockpit().to_object("Cockpit", mat))
+    objs.append(truck_wheel().to_object("SteeringWheel", mat, origin=TR_WHEEL_C))
+    objs.append(needle(TR_SPEEDO_C).to_object("SpeedNeedle", mat, origin=TR_SPEEDO_C))
     return objs
+
+
+# ----------------------------------------------------------------------------- truck cockpit
+# Unity reads the same numbers (TownBuilder.Vehicles: TruckDriverEye, TruckWheelCentre, ...).
+TR_EYE = (-0.55, 1.95, 2.25)
+TR_WHEEL_C = (-0.55, 1.58, 2.70)
+TR_WHEEL_TILT = math.radians(35.0)
+TR_SPEEDO_C = (-0.44, 1.585, 2.998)
+TR_REVS_C = (-0.62, 1.585, 2.998)
+DIAL_R = 0.052
+
+
+def dial_dir(deg):
+    """Direction on a dial face, 0 = straight up, positive = anticlockwise as the driver sees it."""
+    a = math.radians(deg)
+    return (-math.sin(a), math.cos(a), 0.0)
+
+
+def dial(b, c, ticks):
+    for i in range(ticks):
+        d = dial_dir(130.0 - 260.0 * i / (ticks - 1))
+        p = add(c, mul(d, DIAL_R))
+        b.beam(add(p, mul(d, -0.008)), add(p, mul(d, 0.008)), 0.006, 0.004, "white")
+
+
+def needle(c):
+    """Pointing straight up at rest; Unity turns it about the vehicle's forward axis."""
+    b = Builder()
+    b.beam(add(c, (0.0, -0.008, -0.004)), add(c, (0.0, 0.047, -0.004)), 0.006, 0.003, "needle")
+    b.box(c[0] - 0.008, c[0] + 0.008, c[1] - 0.008, c[1] + 0.008, c[2] - 0.009, c[2] - 0.006, "dash")
+    return b
+
+
+def truck_cockpit():
+    """The cab seen from the driver's seat. The cab shell is invisible from inside (its faces point
+    out), so this adds the walls, roof lining, pillars, dashboard and seats."""
+    b = Builder()
+    b.box(-1.14, 1.14, 1.05, 1.08, 1.66, 3.28, "black")                       # floor mat
+    b.box(-0.28, 0.28, 1.05, 1.32, 2.30, 2.95, "dash")                        # engine hump
+    b.box(-1.16, 1.16, 1.05, 2.44, 1.62, 1.68, "doorcard")                    # back wall
+    b.box(-1.14, 1.14, 2.38, 2.43, 1.66, 3.04, "headliner")                   # roof lining
+    for s in (-1, 1):
+        x0, x1 = sorted((s * 1.12, s * 1.16))
+        b.box(x0, x1, 1.05, 1.25, 1.66, 3.30, "doorcard")                     # door below the window
+        b.box(x0, x1, 2.22, 2.40, 1.66, 3.06, "doorcard")                     # above the window
+        b.box(x0, x1, 1.25, 2.22, 1.66, 2.05, "doorcard")                     # behind the window
+        b.beam((s * 1.12, 1.25, 3.30), (s * 1.10, 2.36, 3.02), 0.08, 0.10, "doorcard")   # A-pillar
+        x0, x1 = sorted((s * 1.02, s * 1.12))
+        b.box(x0, x1, 1.40, 1.46, 1.80, 2.90, "dash")                         # door armrest
+    # dashboard
+    b.box(-1.14, 1.14, 1.05, 1.50, 2.95, 3.28, "dash")
+    b.box(-1.12, 1.12, 1.50, 1.55, 2.98, 3.26, "dash")
+    b.box(-0.18, 0.18, 1.20, 1.48, 2.92, 2.95, "doorcard")                    # centre stack
+    b.box(-0.13, 0.13, 1.32, 1.44, 2.915, 2.92, "gauge")                      # radio screen
+    # binnacle with two dials
+    b.box(-0.76, -0.28, 1.66, 1.69, 2.92, 3.10, "dash")
+    b.box(-0.76, -0.74, 1.50, 1.69, 2.92, 3.10, "dash")
+    b.box(-0.30, -0.28, 1.50, 1.69, 2.92, 3.10, "dash")
+    b.box(-0.74, -0.30, 1.50, 1.66, 3.00, 3.10, "gauge")
+    dial(b, TR_SPEEDO_C, 9)
+    dial(b, TR_REVS_C, 7)
+    d = dial_dir(100.0)
+    b.beam(add(TR_REVS_C, (0.0, 0.0, -0.003)), add(add(TR_REVS_C, mul(d, 0.045)), (0.0, 0.0, -0.003)),
+           0.006, 0.003, "needle")
+    # gear lever
+    b.beam((0.0, 1.32, 2.55), (0.05, 1.62, 2.45), 0.03, 0.03, "chrome")
+    b.box(0.02, 0.08, 1.62, 1.68, 2.42, 2.48, "black")
+    # seats
+    for cx in (-0.55, 0.55):
+        b.box(cx - 0.20, cx + 0.20, 1.08, 1.30, 1.95, 2.30, "dash")
+        b.box(cx - 0.25, cx + 0.25, 1.30, 1.46, 1.85, 2.40, "seat")
+        b.beam((cx, 1.44, 1.86), (cx, 2.05, 1.74), 0.50, 0.14, "seat")
+        b.box(cx - 0.14, cx + 0.14, 2.06, 2.17, 1.70, 1.80, "seat")
+    return b
+
+
+def truck_wheel():
+    """Big, flat bus-style wheel. Origin = wheel centre, so Unity spins it about its axis."""
+    b = Builder()
+    c = TR_WHEEL_C
+    axis = (0.0, math.sin(TR_WHEEL_TILT), -math.cos(TR_WHEEL_TILT))   # towards the driver
+    u = (1.0, 0.0, 0.0)
+    v = (0.0, math.cos(TR_WHEEL_TILT), math.sin(TR_WHEEL_TILT))
+    def rim(i, n=16, r=0.22):
+        a = 2 * math.pi * i / n
+        return add(c, add(mul(u, r * math.cos(a)), mul(v, r * math.sin(a))))
+    for i in range(16):
+        b.beam(rim(i), rim(i + 1), 0.036, 0.036, "dash")
+    for d in (mul(u, -1.0), u, mul(v, -1.0)):
+        b.beam(c, add(c, mul(d, 0.21)), 0.04, 0.04, "doorcard")
+    b.beam(add(c, mul(axis, -0.01)), add(c, mul(axis, 0.05)), 0.13, 0.11, "dash")
+    b.beam(add(c, mul(axis, 0.05)), add(c, mul(axis, 0.055)), 0.05, 0.03, "chrome")
+    b.beam(c, add(c, mul(axis, -0.36)), 0.08, 0.08, "dash")
+    return b
 
 
 # ============================================================================= motorcycle + rider
@@ -349,7 +454,7 @@ def build_bike(mat):
         f.beam((s * 0.30, 0.56, 0.44), (s * 0.40, 0.56, 0.44), 0.04, 0.04, "seat")          # grips
         f.beam((s * 0.28, 0.56, 0.45), (s * 0.34, 0.74, 0.43), 0.02, 0.02, "frame")         # mirror stems
         x0, x1 = sorted((s * 0.30, s * 0.40))
-        f.box(x0, x1, 0.73, 0.79, 0.41, 0.45, "black")
+        f.box(x0, x1, 0.73, 0.79, 0.41, 0.45, "black", {"back": "lens"})
     f.beam((-0.30, 0.56, 0.44), (0.30, 0.56, 0.44), 0.03, 0.03, "frame")                     # bar
     f.box(-0.13, 0.13, 0.22, 0.46, 0.62, 0.80, "bike")                                      # headlamp nacelle
     f.box(-0.12, 0.12, 0.46, 0.62, 0.66, 0.70, "visor")                                     # small screen

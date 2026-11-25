@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using DrivingPermit.Rules;
 using NUnit.Framework;
@@ -341,7 +342,9 @@ namespace DrivingPermit.Tests
             {
                 canvas.renderMode = RenderMode.ScreenSpaceCamera;
                 canvas.worldCamera = cam;
-                canvas.planeDistance = 1f;
+                // The real HUD is a screen overlay. Here it is a plane in front of the camera: in a
+                // cockpit (short near plane) it must sit closer than the steering wheel (0.35 m).
+                canvas.planeDistance = cam.nearClipPlane < 0.1f ? 0.2f : 1f;
                 cam.targetTexture = rt;
                 Canvas.ForceUpdateCanvases();
                 foreach (var m in Object.FindObjectsByType<Minimap>(FindObjectsSortMode.None))
@@ -1211,6 +1214,168 @@ namespace DrivingPermit.Tests
             yield return null;
             yield return null;
             SaveCameraShot(new Vector3(-56f, 17f, -2f), new Vector3(-81f, 0f, -27f), "32_parking_lot_night.png");
+        }
+
+        // ---------------------------------------------------------------- Round 2, step 1: camera views
+
+        CameraFollow Cam()
+        {
+            var c = Camera.main.GetComponent<CameraFollow>();
+            Assert.IsNotNull(c, "CameraFollow on the main camera");
+            return c;
+        }
+
+        static bool CockpitShown(VehicleSwitcher.Kit k) => k.cockpit.Length > 0 && k.cockpit.All(g => g.activeInHierarchy);
+        static bool CockpitHidden(VehicleSwitcher.Kit k) => k.cockpit.All(g => !g.activeInHierarchy);
+
+        static VehicleSwitcher.Kit SwitcherKit(VehicleSwitcher sw, int i)
+        {
+            var kits = (VehicleSwitcher.Kit[])typeof(VehicleSwitcher)
+                .GetField("kits", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(sw);
+            return kits[i];
+        }
+
+        [UnityTest]
+        public IEnumerator Tab_cycles_chase_driver_and_front_views_for_every_vehicle()
+        {
+            VehicleSwitcher sw = Switcher();
+            CameraFollow cam = Cam();
+            Assert.AreEqual(CameraFollow.View.Chase, cam.Current, "starts in the chase view");
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnPadIn(0, new Vector3(3000f, 0.7f, 2500f));
+                Assert.IsTrue(CockpitHidden(sw.Current), "no interior drawn in the chase view");
+                float chaseNear = cam.Camera.nearClipPlane;
+
+                var seen = new List<CameraFollow.View>();
+                for (int i = 0; i < 3; i++)
+                {
+                    InputSystem.QueueStateEvent(kb, new KeyboardState(Key.Tab));
+                    yield return null;
+                    InputSystem.QueueStateEvent(kb, new KeyboardState());
+                    yield return null;
+                    seen.Add(cam.Current);
+                }
+                CollectionAssert.AreEqual(new[] { CameraFollow.View.Driver, CameraFollow.View.Front, CameraFollow.View.Chase }, seen, "Tab order");
+
+                string[] names = { "Car", "Truck", "Motorcycle" };
+                for (int kit = 0; kit < 3; kit++)
+                {
+                    // Switching vehicle while in the driver's seat puts you in the new driver's seat.
+                    cam.Select(CameraFollow.View.Driver);
+                    if (kit > 0) { Assert.IsTrue(sw.Select(kit), "switch to " + names[kit]); yield return Simulate(1.5f); }
+                    yield return null;
+                    VehicleSwitcher.Kit k = sw.Current;
+                    Assert.AreEqual(CameraFollow.View.Driver, cam.Current, names[kit] + ": still in the driver view");
+                    Assert.IsNotNull(k.driverEye, names[kit] + " driver eye");
+                    Assert.Less(Vector3.Distance(cam.transform.position, k.driverEye.position), 0.02f, names[kit] + ": camera at the eye");
+                    Vector3 local = car.transform.InverseTransformPoint(cam.transform.position);
+                    Assert.Less(Mathf.Abs(local.x), 1.2f, names[kit] + ": eye inside the vehicle's width");
+                    Assert.Greater(local.y, 0.2f, names[kit] + ": eye above the seat");
+                    Assert.Less(cam.Camera.nearClipPlane, 0.1f, "near plane short enough for the steering wheel");
+                    if (kit < 2) Assert.IsTrue(CockpitShown(k), names[kit] + ": interior shown in the driver view");
+                    for (int other = 0; other < 3; other++)
+                        if (other != kit) Assert.IsTrue(CockpitHidden(SwitcherKit(sw, other)), "other vehicles' interiors hidden");
+                    Assert.Greater(Vector3.Dot(cam.transform.forward, car.transform.forward), 0.95f, names[kit] + ": looking ahead");
+
+                    cam.Select(CameraFollow.View.Front);
+                    yield return null;
+                    Assert.Less(Vector3.Distance(cam.transform.position, k.frontEye.position), 0.02f, names[kit] + ": front camera");
+                    Assert.Greater(car.transform.InverseTransformPoint(cam.transform.position).z, 0.3f, names[kit] + ": front camera is at the front");
+                    Assert.IsTrue(CockpitHidden(k), names[kit] + ": interior hidden in the front view");
+
+                    cam.Select(CameraFollow.View.Chase);
+                    yield return null;
+                    Assert.AreEqual(chaseNear, cam.Camera.nearClipPlane, 1e-4f, "chase near plane restored");
+                    Assert.IsTrue(CockpitHidden(k), names[kit] + ": interior hidden in the chase view");
+                    body.linearVelocity = Vector3.zero;
+                    yield return Simulate(0.5f);
+                }
+                sw.Select(0);
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Steering_wheel_turns_with_the_wheels_and_the_needle_shows_the_speed()
+        {
+            VehicleSwitcher sw = Switcher();
+            CameraFollow cam = Cam();
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnPadIn(0, new Vector3(3000f, 0.7f, 2500f));
+                cam.Select(CameraFollow.View.Driver);
+                yield return null;
+                var inst = sw.Current.cockpit[0].GetComponent<CockpitInstruments>();
+                Assert.IsNotNull(inst, "CockpitInstruments on the car's cockpit");
+                Transform wheel = sw.Current.cockpit.First(g => g.name == "SteeringWheel").transform;
+                Transform needle = sw.Current.cockpit.First(g => g.name == "SpeedNeedle").transform;
+                yield return null;
+                Quaternion wheelRest = wheel.localRotation, needleAtZero = needle.localRotation;
+                // The top of the rim, in car space (the wheel leans back 22 degrees).
+                Vector3 topLocal = new Vector3(0f, Mathf.Cos(22f * Mathf.Deg2Rad), Mathf.Sin(22f * Mathf.Deg2Rad));
+
+                // Steer right for 3 physics steps: the wheels turn ~7 degrees, the steering wheel ~100.
+                controller.enabled = true;
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.D));
+                for (int i = 0; i < 3; i++) yield return new WaitForFixedUpdate();
+                controller.enabled = false;        // freeze the angle, then let LateUpdate draw it
+                yield return null;
+                yield return null;
+                float shown = inst.WheelAngle;
+                Assert.Greater(controller.SteerAngle, 2f, "front wheels turned right");
+                Assert.AreEqual(controller.SteerAngle * 14f, shown, 0.01f, "steering ratio 14:1");
+                Assert.AreEqual(Mathf.Abs(Mathf.DeltaAngle(0f, shown)), Quaternion.Angle(wheelRest, wheel.localRotation), 1f, "rim turned by that angle");
+                Vector3 topNow = wheel.localRotation * Quaternion.Inverse(wheelRest) * topLocal;
+                Assert.Greater(topNow.x, 0.3f, "turning right moves the top of the rim to the right (clockwise)");
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+                yield return null;
+
+                // 50 km/h for 2 s: 260 degrees of sweep for 160 km/h -> 81 degrees clockwise.
+                controller.enabled = false;
+                yield return Drive(50f, 2f);
+                float swept = Quaternion.Angle(needleAtZero, needle.localRotation);
+                Debug.Log($"[Test] cockpit: wheel {shown:0} deg for {controller.SteerAngle:0.0} deg of lock, needle {swept:0} deg at {car.SpeedKmh:0} km/h");
+                Assert.AreEqual(260f * car.SpeedKmh / 160f, swept, 4f, "needle angle matches the speed");
+                Vector3 tip = needle.localRotation * Quaternion.Inverse(needleAtZero) * new Vector3(-Mathf.Sin(130f * Mathf.Deg2Rad), Mathf.Cos(130f * Mathf.Deg2Rad), 0f);
+                Assert.Greater(tip.y, 0.3f, "at 50 km/h the needle has swept clockwise up from bottom-left");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Camera_view_screenshots()
+        {
+            VehicleSwitcher sw = Switcher();
+            CameraFollow cam = Cam();
+            string[] names = { "car", "truck", "motorcycle" };
+            int shot = 33;
+            for (int kit = 0; kit < 3; kit++)
+            {
+                yield return Place(new Vector3(2f, 0.9f, -110f), 0f);
+                if (kit > 0) sw.Select(kit);
+                yield return Simulate(2f);
+                cam.Select(CameraFollow.View.Driver);
+                yield return null;
+                SaveHudScreenshot($"{shot++}_{names[kit]}_driver_view.png");
+                cam.Select(CameraFollow.View.Front);
+                yield return null;
+                SaveHudScreenshot($"{shot++}_{names[kit]}_front_view.png");
+                cam.Select(CameraFollow.View.Chase);
+                body.linearVelocity = Vector3.zero;
+                yield return Simulate(0.5f);
+            }
+            sw.Select(0);
         }
     }
 }

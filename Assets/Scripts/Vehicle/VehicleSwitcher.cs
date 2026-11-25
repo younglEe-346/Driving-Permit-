@@ -30,6 +30,18 @@ public class VehicleSwitcher : MonoBehaviour
         public GameObject[] headlampLenses;
         public Vector3 cameraOffset = new Vector3(0f, 3.5f, -7f);
         public float cameraLookHeight = 1f;
+        [Tooltip("Driver's eye (first-person view). Empty = no driver view.")]
+        public Transform driverEye;
+        [Tooltip("Bonnet / nose camera (front view). Empty = no front view.")]
+        public Transform frontEye;
+        [Tooltip("1 = the first-person view rolls with the body; less keeps the horizon level (motorcycle).")]
+        [Range(0f, 1f)] public float driverRoll = 1f;
+        [Tooltip("Vertical field of view in the driver's seat, degrees.")]
+        public float driverFov = 68f;
+        [Tooltip("Hidden in the driver's view (the motorcycle rider, whose helmet the camera sits in).")]
+        public GameObject[] hideInDriverView;
+        [Tooltip("Interior shown only in the driver's view (dashboard, steering wheel, needle...).")]
+        public GameObject[] cockpit;
     }
 
     [SerializeField] Kit[] kits;
@@ -71,8 +83,28 @@ public class VehicleSwitcher : MonoBehaviour
         Apply(Mathf.Clamp(startKit, 0, kits.Length - 1), lift: false);
     }
 
-    void OnEnable() { if (session != null) session.VehiclePressed += Next; }
-    void OnDisable() { if (session != null) session.VehiclePressed -= Next; }
+    void OnEnable()
+    {
+        if (session != null) session.VehiclePressed += Next;
+        if (cameraFollow != null) cameraFollow.ViewChanged += OnViewChanged;
+    }
+
+    void OnDisable()
+    {
+        if (session != null) session.VehiclePressed -= Next;
+        if (cameraFollow != null) cameraFollow.ViewChanged -= OnViewChanged;
+    }
+
+    // The interior is hidden from outside anyway (the windows are opaque); switching it off
+    // in the chase and front views saves its draw calls.
+    void OnViewChanged(CameraFollow.View view) => ShowCockpit(Current, view == CameraFollow.View.Driver);
+
+    static void ShowCockpit(Kit k, bool on)
+    {
+        if (k == null) return;
+        if (k.cockpit != null) foreach (GameObject g in k.cockpit) if (g != null && g.activeSelf != on) g.SetActive(on);
+        if (k.hideInDriverView != null) foreach (GameObject g in k.hideInDriverView) if (g != null && g.activeSelf == on) g.SetActive(!on);
+    }
 
     /// <summary>Switch to the next vehicle (V). Refused while moving.</summary>
     public void Next() => Select((current + 1) % kits.Length);
@@ -92,7 +124,7 @@ public class VehicleSwitcher : MonoBehaviour
     void Apply(int index, bool lift)
     {
         // Everything off first, then the chosen kit on: no frame with two sets of wheels.
-        for (int i = 0; i < kits.Length; i++) if (i != index) SetKit(kits[i], false);
+        for (int i = 0; i < kits.Length; i++) if (i != index) { SetKit(kits[i], false); ShowCockpit(kits[i], false); }
         SetKit(kits[index], true);
         current = index;
         Kit k = kits[index];
@@ -111,7 +143,13 @@ public class VehicleSwitcher : MonoBehaviour
             transform.SetPositionAndRotation(p, upright);
         }
         headlights.SetLamps(k.headlamps, k.headlampLenses);
-        if (cameraFollow != null) cameraFollow.SetView(k.cameraOffset, k.cameraLookHeight);
+        if (cameraFollow != null)
+        {
+            cameraFollow.SetView(k.cameraOffset, k.cameraLookHeight);
+            cameraFollow.SetAnchors(k.driverEye, k.frontEye, k.driverRoll, k.driverFov);
+            ShowCockpit(k, cameraFollow.Current == CameraFollow.View.Driver);   // also right at Awake
+        }
+        else ShowCockpit(k, false);
         Switched?.Invoke(k.name);
     }
 

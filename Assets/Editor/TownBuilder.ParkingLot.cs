@@ -261,6 +261,7 @@ public static partial class TownBuilder
         var go = (GameObject)PrefabUtility.InstantiatePrefab(model, root.transform);
         PrefabUtility.UnpackPrefabInstance(go, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
         go.name = "Model";
+        StripCockpit(go);
         Bounds b = default;
         bool first = true;
         foreach (MeshRenderer mr in go.GetComponentsInChildren<MeshRenderer>(true))
@@ -312,6 +313,7 @@ public static partial class TownBuilder
         go.name = "Model";
         go.transform.localPosition = Vector3.zero;
         go.transform.localRotation = Quaternion.identity;
+        StripCockpit(go);
         PaintVehicle(go);
         var box = root.AddComponent<BoxCollider>();
         box.center = new Vector3(0f, 1.1f, -0.1f);

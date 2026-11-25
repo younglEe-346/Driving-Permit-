@@ -33,6 +33,7 @@ Keyboard keys are physical positions, so W is Z on AZERTY and A is Q.
 | Indicator left / right (press again: off) | X / C | LB / RB | |
 | Finish exam / restart | Enter / R | Start / Select | |
 | Change vehicle: car / truck / motorcycle (only when stopped) | V | D-pad up | |
+| Camera: chase / driver's seat / front | Tab | Right stick press | |
 
 Testing keys ("Session" map): F1 = 30 fps, F2 = 144 fps, F3 = unlimited, F4 = reset trip meter,
 1 to 9 = teleport to test spots, F5 / F6 / F7 = parking poses A / B / C,
@@ -134,7 +135,7 @@ PlayMode removes the wandering civilians after counting them, so exam tests stay
 
 | Feature | What it is | Cost on a weak PC |
 |---|---|---|
-| Low-poly car | Blender model (1,792 tris), one 64 px palette texture, real wheels, lamp lenses (`Art/Car`, `Tools/blender_build_car.py`) | 1 material, 1 texture |
+| Low-poly car | Blender model (1,792 tris outside + 1,032 for the cockpit), one 64 px palette texture, real wheels, lamp lenses (`Art/Car`, `Tools/blender_build_car.py`) | 1 material, 1 texture |
 | Car audio | Engine idle + load loops, pitch from a pretend gearbox (`EngineSoundModel`). Tyres (`TyreAudio`): a screech loop for sideways sliding and a low scrub loop for locked or spinning wheels, driven only by wheel slip (`TyreSlipSound`), never by key presses | 4 AudioSources, ADPCM mono |
 | Car physics | Low centre of mass + anti-roll bars (`VehicleStability`), steering lock 32 deg at 10 km/h down to 6 deg at 80 (`SteeringLimit`), ABS on every wheel (`AbsChannel`) | a few raycasts per wheel (WheelCollider) |
 | Minimap + satnav | Round heading-up minimap (top-right), blue exam-route line, turn-by-turn panel: arrow, distance, what to do (`RouteGuide`, `RouteNavigator`, `Minimap`, `RouteInstructionDisplay`). Off-route warning. Route = the suggested exam route below | 1 camera at 256 px, no shadows / post-FX; every other frame on LOW |
@@ -146,7 +147,8 @@ PlayMode removes the wandering civilians after counting them, so exam tests stay
 | Street lamps | 56 lamps; emissive heads and additive "light pool" quads at night (`NightLights`); some windows light up | 0 real-time lights |
 | Post-processing | Bloom (quarter res), Neutral tonemapping, light colour grade, vignette (`Assets/Generated/TownPostFX.asset`); F9 turns it off | F9 = LOW |
 | Civilians | 28 low-poly people (168 tris, 4 looks) on a baked NavMesh of the pavements; they wander, sometimes cross at zebras, wait at the kerb when the car comes. Walk cycle: an Animator with a 1D blend tree (Idle at 0, Walk at 0.6 m/s) fed by `NavMeshAgent.velocity`, played at speed / 1.4 m/s so the feet never slide (`CivilianAnimator`, clips made by `CivilianAnimation`) | think 4x/s, Animator culls itself off-screen |
-| Truck and motorcycle | Press V when stopped to drive the car, a box truck (1,646 tris, 4.5 t, slow, heavy brakes, diesel sound) or a motorcycle with its rider (1,272 tris, 250 kg, twin-cylinder sound). Both are Blender models (`Tools/blender_build_vehicles.py`, `Art/Vehicles`). The motorcycle runs on 2 WheelColliders; its body is held upright by a roll stabiliser while the model and rider lean into turns by atan(v x yaw rate / g), the fork turns about a raked steering axis, the rider puts a foot down when stopped (`BikeController`). Same exam, HUD, minimap and camera for all three (`VehicleSwitcher`) | the unused vehicles are switched off; 1 palette texture for both |
+| Truck and motorcycle | Press V when stopped to drive the car, a box truck (1,646 tris + 870 for the cab interior, 4.5 t, slow, heavy brakes, diesel sound) or a motorcycle with its rider (1,272 tris, 250 kg, twin-cylinder sound). Both are Blender models (`Tools/blender_build_vehicles.py`, `Art/Vehicles`). The motorcycle runs on 2 WheelColliders; its body is held upright by a roll stabiliser while the model and rider lean into turns by atan(v x yaw rate / g), the fork turns about a raked steering axis, the rider puts a foot down when stopped (`BikeController`). Same exam, HUD, minimap and camera for all three (`VehicleSwitcher`) | the unused vehicles are switched off; 1 palette texture for both |
+| Camera views | Tab cycles three views (`CameraFollow`). Chase: third person, smoothed. Driver's seat: first person from the driver's eye inside a modelled cockpit: dashboard, two dials, a speedometer needle that follows the speed, a steering wheel that turns 14:1 with the front wheels (18:1 in the truck), seats, pillars, roof lining, mirror (`CockpitInstruments`). The car and truck cockpits are part of their Blender models; the motorcycle view hides the rider and shows the bars and mirrors. Front: on the bonnet / nose. The camera is fixed to the vehicle in the cockpit views, only pitch and roll are damped (and the motorcycle view keeps the horizon level while leaning); the driver glances into turns | the cockpit (about 1,000 tris, no shadows) is only switched on in the driver's view |
 | Parking lot | Two rows of bays (front row with an accessible bay), kerbs, a hedge, 5 planters with low-poly trees (20-triangle crowns), 4 lamps lit at night, pavements on three sides that civilians walk on, a blue P sign, a pay machine, a bin. Parked: 10 low-poly cars in the 6 traffic colours (some reversed in, none perfectly straight), a delivery truck and a motorcycle on its side stand. The test bay, its cones and its free neighbours are unchanged (`TownBuilder.ParkingLot`) | static batched, one box collider per parked vehicle |
 
 Exam rules for civilians: hitting one is a Serious collision fault; a civilian walking into a
@@ -155,7 +157,7 @@ stopped car is not a fault; a civilian on a zebra makes it "occupied" like the s
 Rebuild everything with `Driving Permit > Rebuild Town` (also re-bakes the NavMesh).
 New code: `Rules/DayClock`, `Rules/EngineSoundModel`, `Car/CarAudio`, `Car/TailLights`,
 `World/DayNightCycle`, `World/NightLights`, `Civilians/*`, `DebugTools/GraphicsToggle`, `Editor/TownArt`, `Editor/CarModelSetup`,
-`Vehicle/*`, `UI/VehicleNameDisplay`, `Editor/TownBuilder.Vehicles`, `Editor/TownBuilder.ParkingLot`, `Editor/CivilianAnimation`.
+`Vehicle/*` (incl. `CockpitInstruments`), `CameraRig/CameraFollow` (views), `UI/VehicleNameDisplay`, `Editor/TownBuilder.Vehicles`, `Editor/TownBuilder.ParkingLot`, `Editor/CivilianAnimation`.
 
 ## Known limitations
 

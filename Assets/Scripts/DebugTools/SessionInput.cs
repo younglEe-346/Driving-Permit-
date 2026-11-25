@@ -12,7 +12,7 @@ public class SessionInput : MonoBehaviour
     [SerializeField] string mapName = "Session";
 
     InputActionMap map;
-    InputAction timeSkip, graphics, vehicle, finish, restart, fps30, fps144, fpsFree, resetTrip, teleport, parkPose;
+    InputAction timeSkip, graphics, vehicle, cameraView, finish, restart, fps30, fps144, fpsFree, resetTrip, teleport, parkPose;
 
     public event Action FinishPressed;
     public event Action RestartPressed;
@@ -29,6 +29,8 @@ public class SessionInput : MonoBehaviour
     public event Action GraphicsTogglePressed;
     /// <summary>V: drive the next vehicle (car, truck, motorcycle).</summary>
     public event Action VehiclePressed;
+    /// <summary>Tab: next camera view (chase, driver, front).</summary>
+    public event Action CameraPressed;
 
     void Awake()
     {
@@ -51,6 +53,7 @@ public class SessionInput : MonoBehaviour
         timeSkip = Require("TimeSkip");
         graphics = Require("Graphics");
         vehicle = Require("SwitchVehicle");
+        cameraView = Require("CameraView");
     }
 
     InputAction Require(string actionName)
@@ -78,6 +81,7 @@ public class SessionInput : MonoBehaviour
         timeSkip.performed += OnTimeSkip;
         graphics.performed += OnGraphics;
         vehicle.performed += OnVehicle;
+        cameraView.performed += OnCamera;
         map.Enable();
     }
 
@@ -96,6 +100,7 @@ public class SessionInput : MonoBehaviour
         timeSkip.performed -= OnTimeSkip;
         graphics.performed -= OnGraphics;
         vehicle.performed -= OnVehicle;
+        cameraView.performed -= OnCamera;
     }
 
     void OnFinish(InputAction.CallbackContext _) => FinishPressed?.Invoke();
@@ -107,6 +112,7 @@ public class SessionInput : MonoBehaviour
     void OnTimeSkip(InputAction.CallbackContext _) => TimeSkipPressed?.Invoke();
     void OnGraphics(InputAction.CallbackContext _) => GraphicsTogglePressed?.Invoke();
     void OnVehicle(InputAction.CallbackContext _) => VehiclePressed?.Invoke();
+    void OnCamera(InputAction.CallbackContext _) => CameraPressed?.Invoke();
 
     void OnTeleport(InputAction.CallbackContext ctx)
     {

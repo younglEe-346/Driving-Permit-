@@ -89,6 +89,7 @@ public class BikeController : VehicleDrive
     public override bool AbsActive => absActive;
     public override int AbsPulses => (absFront?.Pulses ?? 0) + (absRear?.Pulses ?? 0);
     public override float SteerLimit => steerLimit;
+    public override float SteerAngle => steerAngle;
     /// <summary>Visual lean, degrees (positive = leaning right).</summary>
     public float LeanDegrees => lean;
     /// <summary>Physical roll of the body, degrees (the stabiliser keeps it near 0).</summary>

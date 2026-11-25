@@ -1225,6 +1225,7 @@ public static partial class TownBuilder
             "<b>DRIVE</b> W/Z gas  S brake/reverse  A-D / Q-D steer\n" +
             "Space handbrake  X / C indicators  H horn  L lights\n" +
             "V vehicle: car / truck / motorcycle (when stopped)\n" +
+            "Tab camera: chase / driver's seat / front\n" +
             "<b>EXAM</b> Enter finish  R restart\n" +
             "Park: reverse into the coned bay, stop, pull Space\n" +
             "<b>TEST</b> F1 30fps  F2 144fps  F3 free  F4 trip reset\n" +
@@ -1308,6 +1309,7 @@ public static partial class TownBuilder
         var nameDisplay = hud.AddComponent<VehicleNameDisplay>();
         Set(nameDisplay, "switcher", switcher);
         Set(nameDisplay, "label", vehicleName);
+        Set(nameDisplay, "cameraFollow", Camera.main.GetComponent<CameraFollow>());
 
         MinimapBuilder.Build(hudRt, car.State, world.Graphics, minimapLayer,
                              (1 << zonesLayer) | (1 << 5) | (1 << wheelsLayer));

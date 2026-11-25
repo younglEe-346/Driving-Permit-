@@ -5,6 +5,8 @@ using UnityEngine;
 public class VehicleNameDisplay : MonoBehaviour
 {
     [SerializeField] VehicleSwitcher switcher;
+    [Tooltip("Optional: also announce the camera view (Tab).")]
+    [SerializeField] CameraFollow cameraFollow;
     [SerializeField] TextMeshProUGUI label;
     [SerializeField] float showSeconds = 2.5f;
 
@@ -22,6 +24,7 @@ public class VehicleNameDisplay : MonoBehaviour
         if (switcher == null) return;
         switcher.Switched += OnSwitched;
         switcher.Refused += OnRefused;
+        if (cameraFollow != null) cameraFollow.ViewChanged += OnView;
     }
 
     void OnDisable()
@@ -29,10 +32,20 @@ public class VehicleNameDisplay : MonoBehaviour
         if (switcher == null) return;
         switcher.Switched -= OnSwitched;
         switcher.Refused -= OnRefused;
+        if (cameraFollow != null) cameraFollow.ViewChanged -= OnView;
     }
 
     void OnSwitched(string vehicle) => Show($"Now driving: {vehicle.ToUpperInvariant()}   <size=70%>(V to change)</size>", Color.white);
     void OnRefused(string why) => Show(why, new Color(1f, 0.75f, 0.2f));
+
+    CameraFollow.View lastView;
+    void OnView(CameraFollow.View view)
+    {
+        if (view == lastView) return;   // a vehicle switch re-applies the same view: stay quiet
+        lastView = view;
+        string what = view == CameraFollow.View.Driver ? "DRIVER'S SEAT" : view == CameraFollow.View.Front ? "FRONT" : "CHASE";
+        Show($"Camera: {what}   <size=70%>(Tab to change)</size>", Color.white);
+    }
 
     void Show(string text, Color color)
     {

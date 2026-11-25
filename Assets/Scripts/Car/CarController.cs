@@ -80,6 +80,7 @@ public class CarController : VehicleDrive
 
     /// <summary>Steering lock allowed right now (degrees).</summary>
     public override float SteerLimit => steerLimit;
+    public override float SteerAngle => steerAngle;
 
     bool isBraking, isReversing, absActive;
     float engineLoad, steerLimit;

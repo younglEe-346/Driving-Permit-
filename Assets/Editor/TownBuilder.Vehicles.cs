@@ -28,6 +28,17 @@ public static partial class TownBuilder
     static readonly Vector3 BikeHead = new Vector3(0f, 0.42f, 0.56f);
     static readonly Vector3 BikeFrontAxle = new Vector3(0f, -0.28f, 0.72f);
 
+    // Camera eye points and cockpit axes (vehicle space). Must match the cockpits in
+    // Tools/blender_build_car.py (EYE, WHEEL_TILT) and Tools/blender_build_vehicles.py (TR_EYE...).
+    static readonly Vector3 CarDriverEye = new Vector3(-0.38f, 0.73f, -0.32f);
+    static readonly Vector3 CarFrontEye = new Vector3(0f, 0.78f, 0.62f);
+    static readonly Vector3 CarWheelAxis = new Vector3(0f, Mathf.Sin(22f * Mathf.Deg2Rad), -Mathf.Cos(22f * Mathf.Deg2Rad));
+    static readonly Vector3 TruckDriverEye = new Vector3(-0.55f, 1.95f, 2.25f);
+    static readonly Vector3 TruckFrontEye = new Vector3(0f, 1.15f, 3.48f);
+    static readonly Vector3 TruckWheelAxis = new Vector3(0f, Mathf.Sin(35f * Mathf.Deg2Rad), -Mathf.Cos(35f * Mathf.Deg2Rad));
+    static readonly Vector3 BikeDriverEye = new Vector3(0f, 0.92f, 0.0f);
+    static readonly Vector3 BikeFrontEye = new Vector3(0f, 0.70f, 0.84f);
+
     sealed class KitSpec
     {
         public string Name;
@@ -41,6 +52,12 @@ public static partial class TownBuilder
         public GameObject[] Lenses;
         public Vector3 CameraOffset;
         public float CameraLook;
+        public Transform DriverEye;
+        public Transform FrontEye;
+        public float DriverRoll = 1f;
+        public float DriverFov = 68f;
+        public GameObject[] HideInDriverView = new GameObject[0];
+        public GameObject[] Cockpit = new GameObject[0];
     }
 
     static VehicleSwitcher SetupVehicles(CarRig car, SessionInput session)
@@ -72,6 +89,7 @@ public static partial class TownBuilder
         Require(camGo, "GameObject 'Main Camera'");
         Prop(so, "cameraFollow").objectReferenceValue = camGo.GetComponent<CameraFollow>();
         so.ApplyModifiedPropertiesWithoutUndo();
+        Set(camGo.GetComponent<CameraFollow>(), "session", session);
 
         // The scene starts in the car: the other kits are saved switched off.
         truckKit.Objects[0].SetActive(false);
@@ -92,6 +110,58 @@ public static partial class TownBuilder
         WriteArray(p.FindPropertyRelative("headlampLenses"), k.Lenses);
         p.FindPropertyRelative("cameraOffset").vector3Value = k.CameraOffset;
         p.FindPropertyRelative("cameraLookHeight").floatValue = k.CameraLook;
+        p.FindPropertyRelative("driverEye").objectReferenceValue = k.DriverEye;
+        p.FindPropertyRelative("frontEye").objectReferenceValue = k.FrontEye;
+        p.FindPropertyRelative("driverRoll").floatValue = k.DriverRoll;
+        p.FindPropertyRelative("driverFov").floatValue = k.DriverFov;
+        WriteArray(p.FindPropertyRelative("hideInDriverView"), k.HideInDriverView);
+        WriteArray(p.FindPropertyRelative("cockpit"), k.Cockpit);
+    }
+
+    /// <summary>AI and parked copies of the car / truck model: nobody looks inside, so the
+    /// cockpit parts are removed (about 1,000 triangles and 3 draw calls each).</summary>
+    public static void StripCockpit(GameObject model)
+    {
+        foreach (string n in new[] { "Cockpit", "SteeringWheel", "SpeedNeedle" })
+        {
+            Transform t = model.transform.Find(n);
+            if (t != null) Object.DestroyImmediate(t.gameObject);
+        }
+    }
+
+    /// <summary>An empty marking a camera position; pitch tips it down (degrees).</summary>
+    static Transform Eye(Transform parent, Transform space, string name, Vector3 spaceLocal, float pitch)
+    {
+        var t = new GameObject(name).transform;
+        t.SetParent(parent, false);
+        t.SetPositionAndRotation(space.TransformPoint(spaceLocal), space.rotation * Quaternion.Euler(pitch, 0f, 0f));
+        return t;
+    }
+
+    /// <summary>The cockpit parts of a Blender model (Cockpit, SteeringWheel, SpeedNeedle): no shadows,
+    /// hidden until the driver's view, wheel and needle driven by CockpitInstruments.</summary>
+    static GameObject[] SetupCockpit(Transform model, VehicleDrive drive, CarState state, Vector3 wheelAxis, float ratio)
+    {
+        Transform cockpit = Part(model, "Cockpit"), wheel = Part(model, "SteeringWheel"), needle = Part(model, "SpeedNeedle");
+        var parts = new[] { cockpit.gameObject, wheel.gameObject, needle.gameObject };
+        foreach (GameObject g in parts)
+        {
+            var r = g.GetComponent<MeshRenderer>();
+            r.shadowCastingMode = ShadowCastingMode.Off;   // the body above already shades the cabin
+            r.receiveShadows = true;
+        }
+        var inst = GetOrAdd<CockpitInstruments>(cockpit.gameObject);
+        Set(inst, "drive", drive);
+        Set(inst, "state", state);
+        Set(inst, "steeringWheel", wheel);
+        Set(inst, "speedNeedle", needle);
+        var so = new SerializedObject(inst);
+        Prop(so, "wheelAxis").vector3Value = model.InverseTransformDirection(model.parent.TransformDirection(wheelAxis));
+        Prop(so, "steeringRatio").floatValue = ratio;
+        Prop(so, "needleAxis").vector3Value = model.InverseTransformDirection(model.parent.forward);
+        so.ApplyModifiedPropertiesWithoutUndo();
+        foreach (GameObject g in parts) g.SetActive(false);   // the game starts in the chase view
+        return parts;
     }
 
     static void WriteArray(SerializedProperty arr, Object[] values)
@@ -122,6 +192,14 @@ public static partial class TownBuilder
             objects.Add(t.gameObject);
         }
         var lights = new SerializedObject(car.Lights);
+        Transform extras = ct.Find(CarExtrasName);
+        Transform model = extras.Find("LowPolyCar");
+        Require(model, "Car/" + CarExtrasName + "/LowPolyCar");
+        foreach (string n in new[] { "Driver eye", "Front camera" })
+        {
+            Transform old = extras.Find(n);
+            if (old != null) Object.DestroyImmediate(old.gameObject);
+        }
         return new KitSpec
         {
             Name = "Car",
@@ -140,6 +218,9 @@ public static partial class TownBuilder
             Lenses = ReadArray<GameObject>(lights, "lensObjects"),
             CameraOffset = new Vector3(0f, 3.5f, -7f),
             CameraLook = 1f,
+            DriverEye = Eye(extras, ct, "Driver eye", CarDriverEye, 0f),
+            FrontEye = Eye(extras, ct, "Front camera", CarFrontEye, 4f),
+            Cockpit = SetupCockpit(model, car.Root.GetComponent<CarController>(), car.State, CarWheelAxis, 14f),
         };
     }
 
@@ -397,7 +478,7 @@ public static partial class TownBuilder
         }
 
         // Body colliders: cab, cargo box, chassis (bottom 32 cm above the road).
-        MakeBox(kit, "Cab collider", new Vector3(-1.2f, -0.02f, 1.6f), new Vector3(1.2f, 2.4f, 3.62f));
+        MakeBox(kit, "Cab collider", new Vector3(-1.2f, -0.02f, 1.6f), new Vector3(1.2f, 2.6f, 3.62f));
         MakeBox(kit, "Box collider", new Vector3(-1.25f, 0.5f, -3.65f), new Vector3(1.25f, 2.86f, 1.45f));
         MakeBox(kit, "Chassis collider", new Vector3(-0.6f, -0.28f, -3.78f), new Vector3(0.6f, 0.5f, 3.3f));
 
@@ -474,6 +555,9 @@ public static partial class TownBuilder
             Lenses = new[] { Part(model, "HeadlampGlow_L").gameObject, Part(model, "HeadlampGlow_R").gameObject },
             CameraOffset = new Vector3(0f, 5.2f, -13f),
             CameraLook = 1.8f,
+            DriverEye = Eye(kit, kit, "Driver eye", TruckDriverEye, 0f),
+            FrontEye = Eye(kit, kit, "Front camera", TruckFrontEye, 3f),
+            Cockpit = SetupCockpit(model, drive, car.State, TruckWheelAxis, 18f),
         };
     }
 
@@ -550,6 +634,12 @@ public static partial class TownBuilder
             Lenses = new[] { Part(steer, "HeadlampGlow").gameObject },
             CameraOffset = new Vector3(0f, 2.4f, -5.2f),
             CameraLook = 0.9f,
+            // Under the lean pivot: the rider's view leans with the bike (partly, see DriverRoll).
+            DriverEye = Eye(lean, kit, "Driver eye", BikeDriverEye, 12f),
+            FrontEye = Eye(lean, kit, "Front camera", BikeFrontEye, 5f),
+            DriverRoll = 0.35f,
+            DriverFov = 75f,                                  // wide enough to see the bars and mirrors
+            HideInDriverView = new[] { Part(lean, "Rider_Body").gameObject, thighL.gameObject, thighR.gameObject },
         };
     }
 }

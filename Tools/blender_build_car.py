@@ -48,6 +48,14 @@ PALETTE = {
     "hub":       (0.25, 0.26, 0.28),   # 12
     "sign":      (0.85, 0.12, 0.10),   # 13 roof sign / school stripe red
     "white":     (0.97, 0.97, 0.97),   # 14
+    # cockpit (driver's view)
+    "dash":      (0.14, 0.14, 0.15),   # 15 dashboard, console
+    "headliner": (0.58, 0.57, 0.54),   # 16 roof lining
+    "seat":      (0.24, 0.25, 0.28),   # 17 seat fabric
+    "doorcard":  (0.36, 0.37, 0.39),   # 18 door trim, pillars
+    "needle":    (0.98, 0.36, 0.08),   # 19 gauge needles
+    "gauge":     (0.03, 0.03, 0.04),   # 20 gauge faces
+    "mirror":    (0.62, 0.70, 0.80),   # 21 mirror glass (a bit of sky)
 }
 INDEX = {name: i for i, name in enumerate(PALETTE)}
 
@@ -174,6 +182,7 @@ def lower_body(b):
           (1.00, 0.28, 0.51, 0.88),
           (0.86, 0.10, 0.51, 0.88),
           (0.78, -0.32, 0.52, 0.88),
+          (0.66, -0.32, 0.52, 0.88),    # windscreen base: the cabin opening starts here
           (-0.78, -0.32, 0.54, 0.88),
           (-0.86, 0.10, 0.54, 0.88),    # rear arch
           (-1.00, 0.28, 0.55, 0.88),
@@ -193,7 +202,13 @@ def lower_body(b):
                       (tw, top, z), (w, hi, z), (w, lo, z), (bw, bot, z)])
     #  edges: 0 low chamfer L, 1 side L, 2 shoulder L, 3 top, 4 shoulder R, 5 side R, 6 low chamfer R, 7 bottom
     strip = ["plastic", "body", "body", "body", "body", "body", "plastic", "black"]
-    b.loft(rings, [strip] * (len(rings) - 1), cap_front="body", cap_back="body")
+    # No top panel over the front seats: from the driver's eye it would be a body-coloured floor at
+    # window height. The cockpit (dashboard, floor, seats, door cards) fills the opening instead.
+    open_top = list(strip)
+    open_top[3] = None
+    strips = [open_top if (a[0][2] <= 0.66 and b_[0][2] >= -0.78) else strip
+              for a, b_ in zip(rings, rings[1:])]
+    b.loft(rings, strips, cap_front="body", cap_back="body")
 
 
 def greenhouse(b):
@@ -242,7 +257,7 @@ def details(b):
     # mirrors
     for s in (-1, 1):
         x0, x1 = sorted((s * 0.84, s * 1.00))
-        b.box(x0, x1, 0.54, 0.66, 0.42, 0.56, "body", {"back": "chrome"})
+        b.box(x0, x1, 0.54, 0.66, 0.42, 0.56, "body", {"back": "mirror"})
     # door shut lines and handles
     for s in (-1, 1):
         x0, x1 = sorted((s * 0.875, s * 0.885))
@@ -250,6 +265,10 @@ def details(b):
             b.box(x0, x1, 0.02, 0.48, z - 0.008, z + 0.008, "black")
         for z in (0.30, -0.95):
             b.box(x0, x1, 0.38, 0.41, z - 0.07, z + 0.07, "chrome")
+    # window sills along the cabin opening (the body top is open there, see lower_body)
+    for s in (-1, 1):
+        x0, x1 = sorted((s * 0.76, s * 0.83))
+        b.box(x0, x1, 0.47, 0.515, -0.80, 0.68, "body")
     # side school stripe, just above the wheel arches (arch top is y = 0.38)
     for s in (-1, 1):
         x0, x1 = sorted((s * 0.875, s * 0.89))
@@ -280,6 +299,142 @@ def wheel_builder():
             b.face([ring(0.30, x_rim, a0), ring(0.30, x_rim, a1), ring(0.10, x_hub, a1), ring(0.10, x_hub, a0)],
                    "rim" if (i % 4) < 2 else "hub")
             b.face([ring(0.10, x_hub, a0), ring(0.10, x_hub, a1), (x_hub, 0.0, 0.0)], "chrome")
+    return b
+
+
+# ----------------------------------------------------------------------------- cockpit (driver's view)
+# Unity reads the same numbers (TownBuilder: CarDriverEye, CarWheelCentre, CarWheelAxis, CarSpeedoCentre).
+EYE = (-0.38, 0.73, -0.32)
+WHEEL_C = (-0.38, 0.40, 0.06)
+WHEEL_TILT = math.radians(22.0)          # wheel plane leans back from vertical
+SPEEDO_C = (-0.30, 0.47, 0.268)
+REVS_C = (-0.46, 0.47, 0.268)
+DIAL_R = 0.052
+
+
+def v_add(a, b): return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+def v_mul(a, s): return (a[0] * s, a[1] * s, a[2] * s)
+
+
+def v_norm(a):
+    n = math.sqrt(a[0] ** 2 + a[1] ** 2 + a[2] ** 2)
+    return (a[0] / n, a[1] / n, a[2] / n)
+
+
+def v_cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def beam(b, p0, p1, w, h, color):
+    """Rectangular bar from p0 to p1, w wide and h thick."""
+    a = v_norm((p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]))
+    ref = (0.0, 1.0, 0.0) if abs(a[1]) < 0.9 else (0.0, 0.0, 1.0)
+    side = v_norm(v_cross(a, ref))
+    up = v_norm(v_cross(side, a))
+    def ring(c):
+        return [v_add(v_add(c, v_mul(side, sx * w / 2)), v_mul(up, sy * h / 2))
+                for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    r0, r1 = ring(p0), ring(p1)
+    for j in range(4):
+        k = (j + 1) % 4
+        b.face([r0[j], r0[k], r1[k], r1[j]], color)
+    b.face(list(reversed(r0)), color)
+    b.face(r1, color)
+
+
+def dial_dir(deg):
+    """Direction on a dial face, 0 = straight up, positive = anticlockwise as the driver sees it."""
+    a = math.radians(deg)
+    return (-math.sin(a), math.cos(a), 0.0)
+
+
+def dial(b, c, ticks):
+    for i in range(ticks):
+        d = dial_dir(130.0 - 260.0 * i / (ticks - 1))
+        p = v_add(c, v_mul(d, DIAL_R))
+        beam(b, v_add(p, v_mul(d, -0.008)), v_add(p, v_mul(d, 0.008)), 0.006, 0.004, "white")
+
+
+def cockpit():
+    """Everything the driver sees inside: one static mesh, plus the wheel and needle that move."""
+    b = Builder()
+    # floor, footwell wall, rear-seat step (the body top is open over the front seats)
+    b.box(-0.84, 0.84, -0.30, -0.25, -0.80, 0.64, "dash")
+    b.box(-0.84, 0.84, -0.30, 0.30, 0.58, 0.64, "dash")
+    b.box(-0.84, 0.84, -0.30, 0.54, -0.82, -0.78, "seat")
+    for s in (-1, 1):
+        x0, x1 = sorted((s * 0.78, s * 0.82))
+        b.box(x0, x1, -0.28, 0.50, -0.80, 0.62, "doorcard")                 # front door trim
+        x0, x1 = sorted((s * 0.70, s * 0.78))
+        b.box(x0, x1, 0.20, 0.26, -0.70, 0.12, "dash")                      # armrest
+        b.box(x0, x1, 0.37, 0.45, 0.20, 0.30, "dash")                       # air vent block
+    # dashboard
+    b.box(-0.80, 0.80, 0.18, 0.47, 0.30, 0.62, "dash")
+    b.box(-0.76, 0.76, 0.47, 0.51, 0.32, 0.58, "dash")
+    b.box(-0.14, 0.14, 0.10, 0.44, 0.26, 0.32, "doorcard")                  # centre stack
+    b.box(-0.10, 0.10, 0.29, 0.40, 0.255, 0.26, "gauge")                    # radio screen
+    for x in (-0.12, 0.04):
+        b.box(x, x + 0.08, 0.20, 0.25, 0.255, 0.26, "black")               # vents
+    # instrument binnacle: hood, cheeks, dark panel with two dials
+    b.box(-0.57, -0.19, 0.545, 0.575, 0.20, 0.32, "dash")
+    b.box(-0.57, -0.55, 0.40, 0.575, 0.20, 0.30, "dash")
+    b.box(-0.21, -0.19, 0.40, 0.575, 0.20, 0.30, "dash")
+    b.box(-0.55, -0.21, 0.40, 0.545, 0.27, 0.30, "gauge")
+    dial(b, SPEEDO_C, 9)
+    dial(b, REVS_C, 7)
+    d = dial_dir(100.0)                                                    # rev needle resting at idle
+    beam(b, v_add(REVS_C, (0.0, 0.0, -0.003)), v_add(v_add(REVS_C, v_mul(d, 0.045)), (0.0, 0.0, -0.003)),
+         0.006, 0.003, "needle")
+    # centre console, gear lever
+    b.box(-0.10, 0.10, -0.25, 0.12, -0.60, 0.30, "dash")
+    beam(b, (0.0, 0.12, 0.05), (0.0, 0.26, 0.0), 0.025, 0.025, "chrome")
+    b.box(-0.03, 0.03, 0.26, 0.31, -0.03, 0.03, "black")
+    # front seats
+    for cx in (-0.38, 0.38):
+        b.box(cx - 0.18, cx + 0.18, -0.25, -0.14, -0.65, -0.30, "dash")
+        b.box(cx - 0.22, cx + 0.22, -0.14, 0.04, -0.72, -0.22, "seat")
+        beam(b, (cx, 0.02, -0.70), (cx, 0.60, -0.82), 0.46, 0.12, "seat")
+        b.box(cx - 0.13, cx + 0.13, 0.64, 0.82, -0.88, -0.78, "seat")
+    # rear bench (sits on the body top behind the front seats)
+    b.box(-0.76, 0.76, 0.54, 0.64, -1.40, -0.82, "seat")
+    beam(b, (0.0, 0.60, -1.36), (0.0, 0.88, -1.46), 1.24, 0.12, "seat")
+    # pillars, roof lining, sun visor, mirror: the glass of the body is invisible from inside
+    for s in (-1, 1):
+        beam(b, (s * 0.73, 0.53, 0.58), (s * 0.60, 0.93, 0.0), 0.06, 0.06, "doorcard")    # A
+        beam(b, (s * 0.75, 0.48, -0.51), (s * 0.62, 0.96, -0.51), 0.06, 0.12, "doorcard")  # B
+        beam(b, (s * 0.74, 0.50, -1.36), (s * 0.61, 0.93, -1.36), 0.06, 0.22, "doorcard")  # C
+    b.box(-0.64, 0.64, 0.95, 0.985, -1.25, -0.06, "headliner")
+    b.box(-0.66, -0.14, 0.925, 0.945, -0.20, -0.04, "headliner")
+    beam(b, (0.0, 0.96, -0.08), (0.0, 0.90, -0.05), 0.02, 0.02, "dash")
+    b.box(-0.13, 0.13, 0.85, 0.91, -0.05, -0.02, "dash", {"back": "mirror"})
+    return b
+
+
+def steering_wheel():
+    """Rim, three spokes, hub and column. Origin = wheel centre, so Unity spins it about its axis."""
+    b = Builder()
+    axis = (0.0, math.sin(WHEEL_TILT), -math.cos(WHEEL_TILT))   # towards the driver
+    u = (1.0, 0.0, 0.0)
+    v = (0.0, math.cos(WHEEL_TILT), math.sin(WHEEL_TILT))
+    def rim(i, n=16, r=0.18):
+        a = 2 * math.pi * i / n
+        return v_add(WHEEL_C, v_add(v_mul(u, r * math.cos(a)), v_mul(v, r * math.sin(a))))
+    for i in range(16):
+        beam(b, rim(i), rim(i + 1), 0.032, 0.032, "dash")
+    for d in (v_mul(u, -1.0), u, v_mul(v, -1.0)):
+        beam(b, WHEEL_C, v_add(WHEEL_C, v_mul(d, 0.17)), 0.035, 0.035, "doorcard")
+    beam(b, v_add(WHEEL_C, v_mul(axis, -0.01)), v_add(WHEEL_C, v_mul(axis, 0.045)), 0.11, 0.09, "dash")
+    beam(b, v_add(WHEEL_C, v_mul(axis, 0.045)), v_add(WHEEL_C, v_mul(axis, 0.05)), 0.04, 0.025, "chrome")
+    beam(b, WHEEL_C, v_add(WHEEL_C, v_mul(axis, -0.32)), 0.07, 0.07, "dash")
+    return b
+
+
+def speed_needle():
+    """Pointing straight up at rest; Unity turns it about the car's forward axis."""
+    b = Builder()
+    beam(b, v_add(SPEEDO_C, (0.0, -0.008, -0.004)), v_add(SPEEDO_C, (0.0, 0.047, -0.004)), 0.006, 0.003, "needle")
+    b.box(SPEEDO_C[0] - 0.008, SPEEDO_C[0] + 0.008, SPEEDO_C[1] - 0.008, SPEEDO_C[1] + 0.008,
+          SPEEDO_C[2] - 0.009, SPEEDO_C[2] - 0.006, "dash")
     return b
 
 
@@ -322,6 +477,10 @@ def main():
     greenhouse(body)
     details(body)
     body.to_object("Body", material=mat)
+
+    cockpit().to_object("Cockpit", material=mat)
+    steering_wheel().to_object("SteeringWheel", WHEEL_C, mat)
+    speed_needle().to_object("SpeedNeedle", SPEEDO_C, mat)
 
     wb = wheel_builder()
     for name, x, z in (("Wheel_FL", -WHEEL_X, WHEEL_Z), ("Wheel_FR", WHEEL_X, WHEEL_Z),

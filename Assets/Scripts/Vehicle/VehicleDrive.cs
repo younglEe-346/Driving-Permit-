@@ -16,4 +16,6 @@ public abstract class VehicleDrive : MonoBehaviour
     public abstract int AbsPulses { get; }
     /// <summary>Steering lock allowed at the current speed, degrees.</summary>
     public abstract float SteerLimit { get; }
+    /// <summary>Current steering angle of the front wheel(s), degrees, positive = right.</summary>
+    public abstract float SteerAngle { get; }
 }
