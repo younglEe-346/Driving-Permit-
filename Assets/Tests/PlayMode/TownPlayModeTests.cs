@@ -1130,9 +1130,10 @@ namespace DrivingPermit.Tests
             Assert.IsFalse(animator.applyRootMotion, "the agent moves the body, not the clip");
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;     // headless: nothing is on screen
             Transform leg = go.GetComponentsInChildren<Transform>().First(t => t.name == "Leg_L");
+            Transform shin = go.GetComponentsInChildren<Transform>().First(t => t.name == "Shin_L");
             var agent = go.GetComponent<UnityEngine.AI.NavMeshAgent>();
 
-            float maxSpeed = 0f, minLeg = 999f, maxLeg = -999f, maxMismatch = 0f;
+            float maxSpeed = 0f, minLeg = 999f, maxLeg = -999f, maxMismatch = 0f, minKnee = 999f, maxKnee = -999f;
             for (float t = 0f; t < 12f; t += Time.deltaTime)
             {
                 yield return null;
@@ -1143,14 +1144,18 @@ namespace DrivingPermit.Tests
                     float x = Mathf.DeltaAngle(0f, leg.localEulerAngles.x);
                     minLeg = Mathf.Min(minLeg, x);
                     maxLeg = Mathf.Max(maxLeg, x);
-                    maxMismatch = Mathf.Max(maxMismatch, Mathf.Abs(animator.GetFloat("AnimRate") - anim.Speed / 1.4f));
+                    float k = Mathf.DeltaAngle(0f, shin.localEulerAngles.x);
+                    minKnee = Mathf.Min(minKnee, k);
+                    maxKnee = Mathf.Max(maxKnee, k);
+                    maxMismatch = Mathf.Max(maxMismatch, Mathf.Abs(animator.GetFloat("AnimRate") - anim.Speed / anim.WalkClipSpeed));
                 }
             }
-            Debug.Log($"[Test] civilian: max speed {maxSpeed:0.00} m/s, leg swing {minLeg:0} .. {maxLeg:0} deg while walking, " +
-                      $"rate mismatch {maxMismatch:0.000}");
+            Debug.Log($"[Test] civilian: max speed {maxSpeed:0.00} m/s, leg swing {minLeg:0} .. {maxLeg:0} deg, " +
+                      $"knee {minKnee:0} .. {maxKnee:0} deg while walking, rate mismatch {maxMismatch:0.000}");
             Assert.Greater(maxSpeed, 0.8f, "the civilian walks");
             Assert.Greater(maxLeg - minLeg, 30f, "legs swing while walking");
-            Assert.Less(maxMismatch, 0.01f, "clip rate = speed / 1.4 m/s (no foot sliding)");
+            Assert.Greater(maxKnee - minKnee, 30f, "knees bend while walking");
+            Assert.Less(maxMismatch, 0.01f, "clip rate = speed / walk clip speed (no foot sliding)");
             Object.Destroy(go);
         }
 
@@ -1376,6 +1381,114 @@ namespace DrivingPermit.Tests
                 yield return Simulate(0.5f);
             }
             sw.Select(0);
+        }
+
+        // ---------------------------------------------------------------- Round 2 step 2: pedestrians
+
+        static Transform Part(Component root, string name) =>
+            root.GetComponentsInChildren<Transform>(true).First(t => t.name == name);
+
+        [UnityTest]
+        public IEnumerator Zebra_pedestrian_is_a_walking_person_whose_feet_stay_planted()
+        {
+            var ped = Object.FindFirstObjectByType<Pedestrian>();
+            Assert.IsNotNull(ped, "Pedestrian");
+            Assert.IsFalse(ped.GetComponentsInChildren<MeshFilter>().Any(f => f.sharedMesh != null && f.sharedMesh.name.StartsWith("Capsule")),
+                           "no capsule: a real person");
+            Assert.IsNotNull(ped.GetComponent<Collider>(), "the collider the car hits");
+            Assert.GreaterOrEqual(ped.GetComponentsInChildren<MeshRenderer>().Length, 11, "body, thighs, shins, feet, arms, forearms");
+            var animator = ped.GetComponent<Animator>();
+            Assert.IsNotNull(animator, "Animator");
+            Assert.IsNotNull(ped.GetComponent<CivilianAnimator>(), "CivilianAnimator");
+            animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;     // headless: nothing is on screen
+
+            Transform thigh = Part(ped, "Leg_L"), shin = Part(ped, "Shin_L"), foot = Part(ped, "Foot_L"), forearm = Part(ped, "Forearm_L");
+            Assert.AreEqual(thigh, shin.parent, "knee joint under the hip joint");
+            Assert.AreEqual(shin, foot.parent, "ankle joint under the knee joint");
+            Assert.AreEqual(-0.425f, shin.localPosition.y, 0.01f, "knee 0.425 m below the hip");
+
+            float guard = 0f;
+            while (!ped.IsWalking && guard < 20f) { guard += Time.deltaTime; yield return null; }
+            Assert.IsTrue(ped.IsWalking, "starts crossing");
+            for (float t = 0f; t < 0.6f; t += Time.deltaTime) yield return null;
+
+            float minKnee = 999f, maxKnee = -999f, minElbow = 999f, maxElbow = -999f, minSole = 999f, planted = 0f, total = 0f;
+            Vector3 SolePoint() => foot.TransformPoint(new Vector3(0f, -0.085f, 0.03f));
+            Vector3 prev = SolePoint();
+            Vector3 start = ped.transform.position;
+            for (float t = 0f; t < 3f; t += Time.deltaTime)
+            {
+                yield return null;
+                float k = Mathf.DeltaAngle(0f, shin.localEulerAngles.x);
+                minKnee = Mathf.Min(minKnee, k);
+                maxKnee = Mathf.Max(maxKnee, k);
+                float e = Mathf.DeltaAngle(0f, forearm.localEulerAngles.x);
+                minElbow = Mathf.Min(minElbow, e);
+                maxElbow = Mathf.Max(maxElbow, e);
+                Vector3 sole = SolePoint();
+                minSole = Mathf.Min(minSole, sole.y);
+                Vector3 d = sole - prev;
+                d.y = 0f;
+                if (Time.deltaTime > 0f)
+                {
+                    total += Time.deltaTime;
+                    if (d.magnitude / Time.deltaTime < 0.3f && sole.y < 0.04f) planted += Time.deltaTime;
+                }
+                prev = sole;
+            }
+            float moved = Vector3.Distance(start, ped.transform.position);
+            Debug.Log($"[Test] zebra pedestrian: moved {moved:0.0} m in 3 s, knee {minKnee:0} .. {maxKnee:0} deg, elbow {minElbow:0} .. {maxElbow:0} deg, " +
+                      $"left foot planted {100f * planted / total:0} % of the time, lowest sole {minSole:0.000} m");
+            Assert.Greater(moved, 3.5f, "walks across");
+            Assert.Greater(maxKnee - minKnee, 35f, "the knee bends in the swing");
+            Assert.Greater(minKnee, -2f, "the knee never bends backwards");
+            Assert.Less(minElbow, -12f, "the elbow bends");
+            Assert.Greater(planted / total, 0.3f, "the stance foot stays planted (no sliding)");
+            Assert.Greater(minSole, -0.04f, "the feet do not sink into the road");
+        }
+
+        [UnityTest]
+        public IEnumerator Pedestrian_screenshots()
+        {
+            yield return Place(new Vector3(2f, 0.7f, -72f), 0f);
+            var ped = Object.FindFirstObjectByType<Pedestrian>();
+            ped.GetComponent<Animator>().cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            float guard = 0f;
+            while ((!ped.IsWalking || ped.transform.position.x < -1.5f) && guard < 30f) { guard += Time.deltaTime; yield return null; }
+            SaveHudScreenshot("39_zebra_pedestrian_from_the_car.png");
+            Vector3 p = ped.transform.position;
+            SaveCameraShot(p + new Vector3(0.6f, 1.0f, 4.2f), p + new Vector3(0f, 0.85f, 0f), "40_zebra_pedestrian_walking.png");
+
+            // all eight looks in a row on the avenue, each caught at a different moment of the stride
+            var spawner = Object.FindFirstObjectByType<CivilianSpawner>();
+            var holder = new GameObject("Line-up holder");
+            holder.SetActive(false);
+            var people = new List<GameObject>();
+            for (int i = 0; i < spawner.Prefabs.Length; i++)
+            {
+                GameObject go = Object.Instantiate(spawner.Prefabs[i], holder.transform);
+                Object.DestroyImmediate(go.GetComponent<Civilian>());
+                Object.DestroyImmediate(go.GetComponent<CivilianAnimator>());
+                Object.DestroyImmediate(go.GetComponent<UnityEngine.AI.NavMeshAgent>());
+                go.transform.SetParent(null, false);
+                go.transform.SetPositionAndRotation(new Vector3(-4.2f + 1.2f * i, 0f, -84f), Quaternion.Euler(0f, 200f - 6f * i, 0f));
+                people.Add(go);
+            }
+            yield return null;
+            for (int i = 0; i < people.Count; i++)
+            {
+                var a = people[i].GetComponent<Animator>();
+                a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                a.SetFloat("Speed", i % 4 == 3 ? 0f : 1.4f);
+                a.SetFloat("AnimRate", 1f);
+                a.Play("Locomotion", 0, i * 0.37f % 1f);
+                a.Update(0f);
+                a.speed = 0f;                                  // freeze the pose for the picture
+            }
+            yield return null;
+            SaveCameraShot(new Vector3(0.8f, 1.5f, -91.5f), new Vector3(0f, 0.9f, -84f), "41_civilians_line_up.png");
+            foreach (GameObject go in people) Object.Destroy(go);
+            Object.Destroy(holder);
         }
     }
 }

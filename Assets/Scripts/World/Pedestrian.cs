@@ -1,8 +1,9 @@
 using UnityEngine;
 
 /// <summary>
-/// A pedestrian who waits on the pavement, then walks across the zebra crossing and back,
-/// forever. Moves a kinematic Rigidbody in FixedUpdate (frame-rate proof).
+/// A pedestrian who waits on the pavement, turns to face the road, then walks across the zebra
+/// crossing and back, forever. Moves a kinematic Rigidbody in FixedUpdate (frame-rate proof).
+/// The walking legs come from a <see cref="CivilianAnimator"/> that reads <see cref="Speed"/>.
 /// </summary>
 [RequireComponent(typeof(Rigidbody))]
 public class Pedestrian : MonoBehaviour
@@ -12,6 +13,8 @@ public class Pedestrian : MonoBehaviour
     [SerializeField] Transform sideB;
     [SerializeField] float walkSpeed = 1.4f;
     [SerializeField] float waitSeconds = 8f;
+    [Tooltip("How fast the pedestrian turns round on the pavement before crossing, degrees per second.")]
+    [SerializeField] float turnSpeed = 240f;
 
     Rigidbody body;
     Vector3 target;
@@ -19,6 +22,8 @@ public class Pedestrian : MonoBehaviour
     float waitLeft;
 
     public bool IsWalking => walking;
+    /// <summary>Walking speed right now, m/s (0 while waiting).</summary>
+    public float Speed => walking ? walkSpeed : 0f;
 
     void Awake()
     {
@@ -37,17 +42,24 @@ public class Pedestrian : MonoBehaviour
         waitLeft = waitSeconds;
     }
 
+    Quaternion Facing()
+    {
+        Vector3 dir = target - body.position;
+        dir.y = 0f;
+        return dir.sqrMagnitude > 0.001f ? Quaternion.LookRotation(dir) : body.rotation;
+    }
+
     void FixedUpdate()
     {
         if (!walking)
         {
             waitLeft -= Time.fixedDeltaTime;
+            // turn round on the spot during the last moments of the wait
+            if (waitLeft < 1.2f) body.MoveRotation(Quaternion.RotateTowards(body.rotation, Facing(), turnSpeed * Time.fixedDeltaTime));
             if (waitLeft > 0f) return;
             walking = true;
             crossing.SetWalking(true);
-            Vector3 dir = target - body.position;
-            dir.y = 0f;
-            if (dir.sqrMagnitude > 0.001f) body.MoveRotation(Quaternion.LookRotation(dir));
+            body.MoveRotation(Facing());
             return;
         }
 

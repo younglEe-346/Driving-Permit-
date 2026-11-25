@@ -81,6 +81,7 @@ public static partial class TownBuilder
         IgnoreLayerCollision(wheelsLayer, zonesLayer);
         TownArt.MakeTextures();
         CreateMaterials();
+        TownArt.PrepareCivilians();              // models + walk controller (the zebra pedestrian uses them too)
 
         var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
 
@@ -185,7 +186,6 @@ public static partial class TownBuilder
         Mat("TailLamp", new Color(0.6f, 0.02f, 0.02f), 0.6f);
         Mat("Glass", new Color(0.15f, 0.2f, 0.28f), 0.8f);
         Mat("Cone", new Color(1f, 0.45f, 0.05f), 0.3f);
-        Mat("Pedestrian", new Color(0.2f, 0.35f, 0.85f));
         Mat("Building0", new Color(0.78f, 0.72f, 0.62f));
         Mat("Building1", new Color(0.62f, 0.66f, 0.72f));
         Mat("Building2", new Color(0.72f, 0.55f, 0.48f));
@@ -541,16 +541,27 @@ public static partial class TownBuilder
 
         var sideA = new GameObject("Pavement west").transform;
         sideA.SetParent(z, false);
-        sideA.position = new Vector3(-6.5f, 0.9f, zc);
+        sideA.position = new Vector3(-6.5f, 0f, zc);            // feet on the pavement
         var sideB = new GameObject("Pavement east").transform;
         sideB.SetParent(z, false);
-        sideB.position = new Vector3(6.5f, 0.9f, zc);
+        sideB.position = new Vector3(6.5f, 0f, zc);
 
-        GameObject walker = Prim(PrimitiveType.Capsule, "Pedestrian", z, sideA.position, new Vector3(0.55f, 0.9f, 0.55f), "Pedestrian", keepCollider: true);
+        // Round 2: a real walking person (same model and walk as the town civilians), not a capsule.
+        GameObject walker = TownArt.CivilianModel(TownArt.ZebraPedestrianKey, out float scale);
+        walker.name = "Pedestrian";
+        walker.transform.SetParent(z, false);
+        walker.transform.SetPositionAndRotation(sideA.position, Quaternion.LookRotation(Vector3.right));
         var body = walker.AddComponent<Rigidbody>();
         body.isKinematic = true;
+        body.useGravity = false;
         body.interpolation = RigidbodyInterpolation.Interpolate;
+        var capsule = walker.AddComponent<CapsuleCollider>();       // what the car hits (unscaled size)
+        capsule.center = new Vector3(0f, 0.9f / scale, 0f);
+        capsule.height = 1.8f / scale;
+        capsule.radius = 0.3f / scale;
         var ped = walker.AddComponent<Pedestrian>();
+        SetF(ped, "walkSpeed", CivilianAnimation.WalkSpeed * scale);
+        TownArt.AddCivilianAnimator(walker, scale, null, ped);
         Set(ped, "crossing", crossing);
         Set(ped, "sideA", sideA);
         Set(ped, "sideB", sideB);

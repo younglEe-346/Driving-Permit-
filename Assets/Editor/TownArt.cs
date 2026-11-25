@@ -306,8 +306,20 @@ public static class TownArt
     }
 
     // ------------------------------------------------------------------ civilians
-    /// <summary>Makes Assets/Models/Civilians/Civilian_A..D.prefab from the Blender exports.</summary>
-    public static GameObject[] CivilianPrefabs(int agentTypeId)
+    /// <summary>The eight looks (Tools/blender_build_civilians.py) and each one's height scale.</summary>
+    public static readonly string[] CivilianKeys = { "a", "b", "c", "d", "e", "f", "g", "h" };
+    static readonly float[] CivilianScale = { 1.02f, 0.96f, 1.04f, 0.97f, 1.00f, 0.99f, 0.94f, 0.98f };
+    /// <summary>The look of the scripted pedestrian at the Avenue zebra crossing (orange top, red cap).</summary>
+    public const string ZebraPedestrianKey = "e";
+
+    static Material civilianMat;
+    static RuntimeAnimatorController civilianController;
+
+    /// <summary>
+    /// Imports the civilian palette and models and (re)builds the walk controller. Called once at the
+    /// start of a town build, so everything that uses a civilian model shares the same controller asset.
+    /// </summary>
+    public static void PrepareCivilians()
     {
         string palettePath = CivFolder + "/civilians_palette.png";
         AssetDatabase.ImportAsset(palettePath, ImportAssetOptions.ForceSynchronousImport);
@@ -325,15 +337,14 @@ public static class TownArt
         mat.SetFloat("_Smoothness", 0.15f);
         mat.enableInstancing = true;
         EditorUtility.SetDirty(mat);
+        civilianMat = mat;
 
-        RuntimeAnimatorController controller = CivilianAnimation.Build();
-        var result = new List<GameObject>();
-        foreach (string key in new[] { "a", "b", "c", "d" })
+        foreach (string key in CivilianKeys)
         {
             string fbx = $"{CivFolder}/civilian_{key}.fbx";
             AssetDatabase.ImportAsset(fbx, ImportAssetOptions.ForceSynchronousImport);
             var mi = (ModelImporter)AssetImporter.GetAtPath(fbx);
-            Require(mi, fbx);
+            Require(mi, fbx + " (run Tools/blender_build_civilians.py)");
             mi.materialImportMode = ModelImporterMaterialImportMode.None;
             mi.importAnimation = false;
             mi.animationType = ModelImporterAnimationType.None;
@@ -343,24 +354,89 @@ public static class TownArt
             mi.importTangents = ModelImporterTangents.None;
             mi.addCollider = false;
             mi.SaveAndReimport();
+        }
+        civilianController = CivilianAnimation.Build();
+    }
 
-            var model = AssetDatabase.LoadAssetAtPath<GameObject>(fbx);
-            var go = (GameObject)PrefabUtility.InstantiatePrefab(model);
-            PrefabUtility.UnpackPrefabInstance(go, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
-            go.name = "Civilian_" + key.ToUpperInvariant();
-            foreach (MeshRenderer r in go.GetComponentsInChildren<MeshRenderer>())
-            {
-                r.sharedMaterial = mat;
-                r.lightProbeUsage = LightProbeUsage.Off;
-                r.reflectionProbeUsage = ReflectionProbeUsage.Off;
-                r.shadowCastingMode = ShadowCastingMode.On;
-            }
+    /// <summary>
+    /// A scene instance of one civilian look (unpacked), with the palette material and an Animator
+    /// that plays the walk; the caller adds what moves it and a <see cref="CivilianAnimator"/>.
+    /// </summary>
+    public static GameObject CivilianModel(string key, out float heightScale)
+    {
+        if (civilianController == null || civilianMat == null) PrepareCivilians();
+        int index = System.Array.IndexOf(CivilianKeys, key);
+        if (index < 0) throw new System.ArgumentException("no civilian look " + key);
+        heightScale = CivilianScale[index];
 
+        var model = AssetDatabase.LoadAssetAtPath<GameObject>($"{CivFolder}/civilian_{key}.fbx");
+        Require(model, $"civilian_{key}.fbx");
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(model);
+        PrefabUtility.UnpackPrefabInstance(go, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        go.name = "Civilian_" + key.ToUpperInvariant();
+        // The FBX has the parts side by side: hang them on their joints (knee, ankle, elbow).
+        foreach (string side in new[] { "L", "R" })
+        {
+            Joint(go, "Shin_" + side, "Leg_" + side);
+            Joint(go, "Foot_" + side, "Shin_" + side);
+            Joint(go, "Forearm_" + side, "Arm_" + side);
+        }
+        go.transform.localScale = Vector3.one * heightScale;
+        foreach (MeshRenderer r in go.GetComponentsInChildren<MeshRenderer>())
+        {
+            r.sharedMaterial = civilianMat;
+            r.lightProbeUsage = LightProbeUsage.Off;
+            r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            r.shadowCastingMode = ShadowCastingMode.On;
+        }
+        var animator = go.AddComponent<Animator>();
+        animator.runtimeAnimatorController = civilianController;
+        animator.applyRootMotion = false;                          // the NavMeshAgent / script moves them
+        animator.cullingMode = AnimatorCullingMode.CullCompletely;  // nothing to pay off screen
+        return go;
+    }
+
+    static void Joint(GameObject root, string child, string parent)
+    {
+        Transform c = Deep(root.transform, child), p = Deep(root.transform, parent);
+        Require(c, root.name + "/" + child);
+        Require(p, root.name + "/" + parent);
+        c.SetParent(p, true);
+    }
+
+
+    static Transform Deep(Transform t, string name)
+    {
+        foreach (Transform x in t.GetComponentsInChildren<Transform>(true)) if (x.name == name) return x;
+        return null;
+    }
+
+    /// <summary>Sets up the CivilianAnimator: the walk clip covers one stride per cycle, scaled with the person.</summary>
+    public static CivilianAnimator AddCivilianAnimator(GameObject go, float heightScale, NavMeshAgent agent, Pedestrian pedestrian)
+    {
+        var anim = go.AddComponent<CivilianAnimator>();
+        var so = new SerializedObject(anim);
+        so.FindProperty("agent").objectReferenceValue = agent;
+        so.FindProperty("pedestrian").objectReferenceValue = pedestrian;
+        so.FindProperty("walkClipSpeed").floatValue = CivilianAnimation.WalkSpeed * heightScale;
+        so.ApplyModifiedPropertiesWithoutUndo();
+        return anim;
+    }
+
+    /// <summary>Makes Assets/Models/Civilians/Civilian_A..H.prefab from the Blender exports.</summary>
+    public static GameObject[] CivilianPrefabs(int agentTypeId)
+    {
+        var result = new List<GameObject>();
+        foreach (string key in CivilianKeys)
+        {
+            GameObject go = CivilianModel(key, out float scale);
+
+            // the transform scale also scales the agent's radius and height: give the unscaled size
             var agent = go.AddComponent<NavMeshAgent>();
             agent.agentTypeID = agentTypeId;
-            agent.radius = 0.3f;
-            agent.height = 1.8f;
-            agent.speed = 1.4f;
+            agent.radius = 0.3f / scale;
+            agent.height = 1.8f / scale;
+            agent.speed = 1.4f * scale;                         // taller people walk a little faster
             agent.angularSpeed = 420f;
             agent.acceleration = 6f;
             agent.stoppingDistance = 0.3f;
@@ -375,17 +451,7 @@ public static class TownArt
             capsule.height = 1.8f;
             capsule.radius = 0.25f;
             go.AddComponent<Civilian>();
-
-            // Step 5: an Animator walk blend tree driven by NavMeshAgent.velocity (no more sliding feet).
-            var animator = go.AddComponent<Animator>();
-            animator.runtimeAnimatorController = controller;
-            animator.applyRootMotion = false;                          // the NavMeshAgent moves them
-            animator.cullingMode = AnimatorCullingMode.CullCompletely;  // nothing to pay off screen
-            var anim = go.AddComponent<CivilianAnimator>();
-            var so = new SerializedObject(anim);
-            so.FindProperty("agent").objectReferenceValue = agent;
-            so.FindProperty("walkClipSpeed").floatValue = CivilianAnimation.WalkSpeed;
-            so.ApplyModifiedPropertiesWithoutUndo();
+            AddCivilianAnimator(go, scale, agent, null);
 
             result.Add(PrefabUtility.SaveAsPrefabAsset(go, $"{CivFolder}/{go.name}.prefab"));
             Object.DestroyImmediate(go);
@@ -393,6 +459,7 @@ public static class TownArt
         AssetDatabase.SaveAssets();
         return result.ToArray();
     }
+
 
     // ------------------------------------------------------------------ helpers
     static void EnsureFolder(string path)
