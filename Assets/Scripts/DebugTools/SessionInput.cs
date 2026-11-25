@@ -12,7 +12,7 @@ public class SessionInput : MonoBehaviour
     [SerializeField] string mapName = "Session";
 
     InputActionMap map;
-    InputAction timeSkip, graphics, vehicle, cameraView, finish, restart, fps30, fps144, fpsFree, resetTrip, teleport, parkPose;
+    InputAction timeSkip, graphics, vehicle, cameraView, help, finish, restart, fps30, fps144, fpsFree, resetTrip, teleport, parkPose;
 
     public event Action FinishPressed;
     public event Action RestartPressed;
@@ -31,6 +31,8 @@ public class SessionInput : MonoBehaviour
     public event Action VehiclePressed;
     /// <summary>Tab: next camera view (chase, driver, front).</summary>
     public event Action CameraPressed;
+    /// <summary>F10: open / fold the controls card.</summary>
+    public event Action HelpPressed;
 
     void Awake()
     {
@@ -54,6 +56,7 @@ public class SessionInput : MonoBehaviour
         graphics = Require("Graphics");
         vehicle = Require("SwitchVehicle");
         cameraView = Require("CameraView");
+        help = Require("Help");
     }
 
     InputAction Require(string actionName)
@@ -82,6 +85,7 @@ public class SessionInput : MonoBehaviour
         graphics.performed += OnGraphics;
         vehicle.performed += OnVehicle;
         cameraView.performed += OnCamera;
+        help.performed += OnHelp;
         map.Enable();
     }
 
@@ -101,6 +105,7 @@ public class SessionInput : MonoBehaviour
         graphics.performed -= OnGraphics;
         vehicle.performed -= OnVehicle;
         cameraView.performed -= OnCamera;
+        help.performed -= OnHelp;
     }
 
     void OnFinish(InputAction.CallbackContext _) => FinishPressed?.Invoke();
@@ -113,6 +118,7 @@ public class SessionInput : MonoBehaviour
     void OnGraphics(InputAction.CallbackContext _) => GraphicsTogglePressed?.Invoke();
     void OnVehicle(InputAction.CallbackContext _) => VehiclePressed?.Invoke();
     void OnCamera(InputAction.CallbackContext _) => CameraPressed?.Invoke();
+    void OnHelp(InputAction.CallbackContext _) => HelpPressed?.Invoke();
 
     void OnTeleport(InputAction.CallbackContext ctx)
     {

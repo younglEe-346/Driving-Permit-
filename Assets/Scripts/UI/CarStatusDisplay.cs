@@ -1,17 +1,22 @@
 using DrivingPermit.Rules;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 /// <summary>Shows the indicator arrows and the headlight state on the HUD.</summary>
 public class CarStatusDisplay : MonoBehaviour
 {
     [SerializeField] TurnSignals signals;
     [SerializeField] Headlights headlights;
-    [SerializeField] TextMeshProUGUI leftArrow;
-    [SerializeField] TextMeshProUGUI rightArrow;
+    [SerializeField] Graphic leftArrow;
+    [SerializeField] Graphic rightArrow;
     [SerializeField] TextMeshProUGUI lightsLabel;
     [SerializeField] Color onColor = new Color(0.3f, 1f, 0.4f);
     [SerializeField] Color offColor = new Color(1f, 1f, 1f, 0.2f);
+    [Tooltip("Indicator blink period, seconds (like the lamps on the car).")]
+    [SerializeField] float blinkPeriod = 0.7f;
+
+    TurnSignal current;
 
     void Awake()
     {
@@ -43,8 +48,20 @@ public class CarStatusDisplay : MonoBehaviour
 
     void ShowIndicator(TurnSignal s)
     {
-        leftArrow.color = s == TurnSignal.Left ? onColor : offColor;
-        rightArrow.color = s == TurnSignal.Right ? onColor : offColor;
+        current = s;
+        Blink();
+    }
+
+    void Update()
+    {
+        if (current == TurnSignal.Left || current == TurnSignal.Right) Blink();
+    }
+
+    void Blink()
+    {
+        bool lit = Mathf.Repeat(Time.time, blinkPeriod) < blinkPeriod * 0.55f;
+        leftArrow.color = current == TurnSignal.Left && lit ? onColor : offColor;
+        rightArrow.color = current == TurnSignal.Right && lit ? onColor : offColor;
     }
 
     void ShowLights(bool on)

@@ -31,8 +31,8 @@ public class ExamStatusDisplay : MonoBehaviour
     void Refresh()
     {
         shownSecond = (int)runner.Elapsed;
-        label.text = $"EXAM {ReportFormatter.Clock(shownSecond)}   " +
-                     $"<color=#FFC832>minor {runner.MinorCount}</color>   " +
-                     $"<color=#FF5050>serious {runner.SeriousCount}</color>";
+        label.text = $"<color=#B3C2D1>EXAM</color>  <b>{ReportFormatter.Clock(shownSecond)}</b>" +
+                     $"<space=1.1em><color=#FFC832>\u25CF</color> {runner.MinorCount} minor" +
+                     $"<space=0.9em><color=#FF5050>\u25CF</color> {runner.SeriousCount} serious";
     }
 }

@@ -25,6 +25,6 @@ public class SpeedDisplay : MonoBehaviour
         if (kmh == shownKmh) return;
 
         shownKmh = kmh;
-        label.text = kmh + " km/h";
+        label.text = kmh.ToString();          // the unit is its own label under the number
     }
 }

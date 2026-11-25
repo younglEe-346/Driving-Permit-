@@ -81,6 +81,12 @@ public static partial class TownBuilder
         IgnoreLayerCollision(wheelsLayer, zonesLayer);
         TownArt.MakeTextures();
         CreateMaterials();
+        HudStyle.Prepare();                      // Barlow fonts (default TMP font), UI sprites
+        foreach (string face in new[] { "crossing", "stop", "roundabout" })
+        {
+            Mats["Sign_" + face] = HudStyle.SignMaterial(face);
+            Mats["Sign_" + face + "_back"] = HudStyle.SignBackMaterial(face);
+        }
         TownArt.PrepareCivilians();              // models + walk controller (the zebra pedestrian uses them too)
 
         var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
@@ -330,7 +336,7 @@ public static partial class TownBuilder
         GameObject island = Prim(PrimitiveType.Cylinder, "Central island", r, c + new Vector3(0f, 0.5f, 0f), new Vector3(20f, 0.5f, 20f), "Grass");
         island.AddComponent<MeshCollider>().sharedMesh = island.GetComponent<MeshFilter>().sharedMesh;
         Prim(PrimitiveType.Cube, "Monument", r, c + new Vector3(0f, 3f, 0f), new Vector3(2f, 5f, 2f), "Stone", keepCollider: true);
-        Sign(r, "Roundabout sign", new Vector3(5.5f, 0f, 84f), Vector3.forward, "SignWhite", "ROUNDABOUT", Color.blue);
+        PictoSign(r, "Roundabout sign", new Vector3(5.5f, 0f, 84f), Vector3.forward, "roundabout");
     }
 
     // ------------------------------------------------------------------ speed zones and signs
@@ -412,6 +418,31 @@ public static partial class TownBuilder
         WorldText(root, text, new Vector3(0f, 2.6f, -0.11f), new Vector2(0.55f, 0.4f), textColor);
     }
 
+    /// <summary>
+    /// A sign whose face is painted in code (HudStyle.SignMaterial: "crossing", "stop", "roundabout"):
+    /// an alpha-clipped quad facing the traffic moving along <paramref name="travelDir"/>, a grey back
+    /// of the same shape, on a pole.
+    /// </summary>
+    static Transform PictoSign(Transform parent, string signName, Vector3 pos, Vector3 travelDir, string face, float size = 0.85f)
+    {
+        var root = new GameObject(signName).transform;
+        root.SetParent(parent, false);
+        root.SetPositionAndRotation(pos, Quaternion.LookRotation(travelDir));
+        Prim(PrimitiveType.Cylinder, "Pole", root, new Vector3(0f, 1.2f, 0f), new Vector3(0.08f, 1.2f, 0.08f), "Pole", keepCollider: true);
+        foreach (bool back in new[] { false, true })
+        {
+            GameObject q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            q.name = back ? "Back" : "Face";
+            q.transform.SetParent(root, false);
+            q.transform.localPosition = new Vector3(0f, 2.6f, back ? -0.055f : -0.065f);
+            q.transform.localRotation = back ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
+            q.transform.localScale = new Vector3(size, size, 1f);
+            Object.DestroyImmediate(q.GetComponent<Collider>());
+            q.GetComponent<MeshRenderer>().sharedMaterial = Mats["Sign_" + face + (back ? "_back" : "")];
+        }
+        return root;
+    }
+
     static void WorldText(Transform parent, string text, Vector3 localPos, Vector2 size, Color color)
     {
         var go = new GameObject("Text");
@@ -421,8 +452,8 @@ public static partial class TownBuilder
         tmp.rectTransform.localRotation = Quaternion.identity;
         tmp.rectTransform.sizeDelta = size;
         tmp.text = text;
+        HudStyle.Font(tmp, HudStyle.Bold);
         tmp.color = color;
-        tmp.fontStyle = FontStyles.Bold;
         tmp.alignment = TextAlignmentOptions.Center;
         tmp.textWrappingMode = TextWrappingModes.NoWrap;
         tmp.enableAutoSizing = true;
@@ -517,7 +548,8 @@ public static partial class TownBuilder
         Transform g = new GameObject($"Stop {where}").transform;
         g.SetParent(parent, false);
         StopBar(g, linePos, travelDir);
-        Sign(g, "STOP sign", signPos, travelDir, "SignRed", "STOP", Color.white);
+        Transform stop = PictoSign(g, "STOP sign", signPos, travelDir, "stop");
+        WorldText(stop, "STOP", new Vector3(0f, 2.6f, -0.085f), new Vector2(0.64f, 0.26f), Color.white);
 
         var line = Trigger<StopLine>("Stop line", g, linePos + travelDir * 0.25f + Vector3.up * 1.5f,
                                      new Vector3(4f, 3f, 0.5f), Quaternion.LookRotation(travelDir));
@@ -586,8 +618,9 @@ public static partial class TownBuilder
         ZebraWalkways.Add(walk.GetComponent<MeshRenderer>());
 
         Vector3 right = rot * Vector3.right;
-        Sign(parent, "Crossing sign", center - along * 12f + right * 5.5f, along, "SignWhite", "ZEBRA", new Color(0.1f, 0.3f, 0.9f));
-        Sign(parent, "Crossing sign", center + along * 12f - right * 5.5f, -along, "SignWhite", "ZEBRA", new Color(0.1f, 0.3f, 0.9f));
+        // the blue pedestrian-crossing sign, on the kerb just before the stripes, for each direction
+        PictoSign(parent, "Pedestrian crossing sign", center - along * 2.4f + right * 5.5f, along, "crossing");
+        PictoSign(parent, "Pedestrian crossing sign", center + along * 2.4f - right * 5.5f, -along, "crossing");
         return crossing;
     }
 
@@ -1190,6 +1223,14 @@ public static partial class TownBuilder
 
     // ------------------------------------------------------------------ HUD
 
+    // Round 2 step 3: one layout where every element has its own zone (1920 x 1080 reference):
+    //   top-left     exam status, controls card (folds away; F10)
+    //   top-centre   fault message (only while there is one)
+    //   top-right    minimap + satnav (MinimapBuilder)
+    //   bottom-left  test readouts (small, dim)
+    //   bottom-centre indicators + lights, vehicle / camera message above them
+    //   bottom-right speed + speed-limit roundel
+    // Every text sits on a dark rounded card, so it stays readable over the sky, the road or a dashboard.
     static void SetupHud(CarRig car, ExamRig exam, SessionInput session, WorldRig world)
     {
         GameObject canvasGo = GameObject.Find("Canvas");
@@ -1203,80 +1244,131 @@ public static partial class TownBuilder
         }
 
         Transform old = canvasGo.transform.Find(HudRootName);
-        if (old != null) Object.DestroyImmediate(old.gameObject);
-
-        // Existing speed text, re-anchored bottom-right.
-        GameObject speedGo = GameObject.Find("SpeedText");
-        Require(speedGo, "GameObject 'SpeedText'");
-        var speedText = speedGo.GetComponent<TextMeshProUGUI>();
-        Place((RectTransform)speedGo.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-40f, 40f), new Vector2(380f, 80f));
-        speedText.fontSize = 60f;
-        speedText.fontStyle = FontStyles.Bold;
-        speedText.alignment = TextAlignmentOptions.BottomRight;
-        speedText.text = "0 km/h";
-        var speed = GetOrAdd<SpeedDisplay>(canvasGo);
-        Set(speed, "car", car.State);
-        Set(speed, "label", speedText);
+        if (old != null)
+        {
+            // the scene's SpeedText lives inside the speed card after a build: take it out before the old HUD goes
+            foreach (var t in old.GetComponentsInChildren<Transform>(true))
+                if (t.name == "SpeedText") { t.SetParent(canvasGo.transform, false); break; }
+            Object.DestroyImmediate(old.gameObject);
+        }
 
         var hud = new GameObject(HudRootName, typeof(RectTransform));
         var hudRt = (RectTransform)hud.transform;
         hudRt.SetParent(canvasGo.transform, false);
         Stretch(hudRt);
+        var widgetsGo = new GameObject("Widgets", typeof(RectTransform), typeof(CanvasGroup));
+        var widgets = (RectTransform)widgetsGo.transform;
+        widgets.SetParent(hudRt, false);
+        Stretch(widgets);
+        widgetsGo.GetComponent<CanvasGroup>().interactable = false;
 
-        TextMeshProUGUI limit = UIText(hudRt, "Limit", new Vector2(1f, 0f), new Vector2(-40f, 125f), new Vector2(380f, 50f), 36f, TextAlignmentOptions.BottomRight, "LIMIT 50");
-        TextMeshProUGUI left = UIText(hudRt, "Indicator left", new Vector2(0.5f, 0f), new Vector2(-80f, 40f), new Vector2(120f, 70f), 56f, TextAlignmentOptions.Center, "<<");
-        TextMeshProUGUI right = UIText(hudRt, "Indicator right", new Vector2(0.5f, 0f), new Vector2(80f, 40f), new Vector2(120f, 70f), 56f, TextAlignmentOptions.Center, ">>");
-        TextMeshProUGUI lightsLabel = UIText(hudRt, "Lights", new Vector2(0.5f, 0f), new Vector2(0f, 115f), new Vector2(320f, 40f), 24f, TextAlignmentOptions.Center, "LIGHTS OFF");
-        TextMeshProUGUI status = UIText(hudRt, "Exam status", new Vector2(0f, 1f), new Vector2(30f, -25f), new Vector2(900f, 50f), 30f, TextAlignmentOptions.TopLeft, "EXAM 00:00.0");
-        TextMeshProUGUI toast = UIText(hudRt, "Fault toast", new Vector2(0.5f, 1f), new Vector2(0f, -90f), new Vector2(1300f, 130f), 42f, TextAlignmentOptions.Top, "");
-        TextMeshProUGUI debug = UIText(hudRt, "Debug readouts", new Vector2(0f, 0f), new Vector2(30f, 30f), new Vector2(950f, 160f), 20f, TextAlignmentOptions.BottomLeft, "");
-        TextMeshProUGUI vehicleName = UIText(hudRt, "Vehicle name", new Vector2(0.5f, 0f), new Vector2(0f, 165f), new Vector2(900f, 50f), 32f, TextAlignmentOptions.Center, "");
-        // Help sits under the minimap and its satnav panel (top-right, built by MinimapBuilder).
-        TextMeshProUGUI help = UIText(hudRt, "Help", new Vector2(1f, 1f), new Vector2(-30f, -470f), new Vector2(560f, 420f), 18f, TextAlignmentOptions.TopRight,
-            "<b>DRIVE</b> W/Z gas  S brake/reverse  A-D / Q-D steer\n" +
-            "Space handbrake  X / C indicators  H horn  L lights\n" +
-            "V vehicle: car / truck / motorcycle (when stopped)\n" +
-            "Tab camera: chase / driver's seat / front\n" +
-            "<b>EXAM</b> Enter finish  R restart\n" +
-            "Park: reverse into the coned bay, stop, pull Space\n" +
-            "<b>TEST</b> F1 30fps  F2 144fps  F3 free  F4 trip reset\n" +
-            "1-9 teleport  F5/F6/F7 parking poses A/B/C\n" +
-            "F8 time +3 h (night)  F9 graphics high/low");
-        help.color = new Color(1f, 1f, 1f, 0.75f);
+        Vector2 TL = new Vector2(0f, 1f), TC = new Vector2(0.5f, 1f), BL = Vector2.zero, BC = new Vector2(0.5f, 0f), BR = new Vector2(1f, 0f);
 
-        // Report panel (hidden until the exam ends).
-        var panel = new GameObject("Report panel", typeof(RectTransform), typeof(Image));
-        var panelRt = (RectTransform)panel.transform;
-        panelRt.SetParent(hudRt, false);
-        Stretch(panelRt);
-        panel.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.88f);
+        // ---- top-left: exam status and the controls card
+        TextMeshProUGUI status = Card(widgets, "Exam status", TL, new Vector2(24f, -24f), new Vector2(460f, 56f), HudStyle.SemiBold, 26f,
+                                      TextAlignmentOptions.MidlineLeft, "EXAM 00:00.0", fit: true, minW: 300f, maxW: 540f);
 
-        TextMeshProUGUI reportText = UIText(panelRt, "Report text", Vector2.zero, Vector2.zero, Vector2.zero, 24f, TextAlignmentOptions.TopLeft, "");
-        var rtr = reportText.rectTransform;
-        rtr.anchorMin = new Vector2(0f, 0f);
-        rtr.anchorMax = new Vector2(0.56f, 1f);
-        rtr.pivot = new Vector2(0f, 1f);
-        rtr.offsetMin = new Vector2(60f, 60f);
-        rtr.offsetMax = new Vector2(-20f, -60f);
-        reportText.textWrappingMode = TextWrappingModes.Normal;
+        var helpGo = new GameObject("Controls", typeof(RectTransform));
+        var helpRt = (RectTransform)helpGo.transform;
+        helpRt.SetParent(widgets, false);
+        Place(helpRt, TL, TL, new Vector2(24f, -92f), new Vector2(540f, 352f));
+        HudStyle.Panel(helpGo, HudStyle.PanelColor);
+        TextMeshProUGUI helpText = Label(helpRt, "Help", Vector2.zero, Vector2.one, new Vector2(22f, 14f), new Vector2(-22f, -14f),
+                                         HudStyle.Regular, 18f, TextAlignmentOptions.TopLeft, HudStyle.TextDim, HelpText());
+        helpText.lineSpacing = 6f;
+        TextMeshProUGUI helpFolded = Card(widgets, "Controls (folded)", TL, new Vector2(24f, -92f), new Vector2(230f, 44f), HudStyle.Regular, 19f,
+                                          TextAlignmentOptions.MidlineLeft, "<color=#FFFFFF><b>F10</b></color>  Show controls", fit: true, minW: 120f, maxW: 400f);
+        helpFolded.color = HudStyle.TextDim;
+        GameObject foldedGo = helpFolded.transform.parent.gameObject;
+        // on the HUD root, not on the card it switches off
+        var helpPanel = hud.AddComponent<HelpPanel>();
+        Set(helpPanel, "session", session);
+        Set(helpPanel, "car", car.State);
+        Set(helpPanel, "full", helpGo);
+        Set(helpPanel, "collapsed", foldedGo);
+        foldedGo.SetActive(false);
 
-        var mapGo = new GameObject("Fault map", typeof(RectTransform), typeof(RawImage));
-        var mapRt = (RectTransform)mapGo.transform;
-        mapRt.SetParent(panelRt, false);
-        Place(mapRt, new Vector2(0.78f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(780f, 780f));
-        var markersGo = new GameObject("Markers", typeof(RectTransform));
-        var markersRt = (RectTransform)markersGo.transform;
-        markersRt.SetParent(mapRt, false);
-        Stretch(markersRt);
-        UIText(mapRt, "Map title", new Vector2(0.5f, 1f), new Vector2(0f, 40f), new Vector2(780f, 40f), 24f, TextAlignmentOptions.Bottom,
-               "FAULT MAP  <color=#FFC832>minor</color>  <color=#FF5050>serious</color>  (north up)");
-        panel.SetActive(false);
+        // ---- top-centre: fault message, with a bar in the fault's colour
+        TextMeshProUGUI toast = Card(widgets, "Fault toast", TC, new Vector2(0f, -24f), new Vector2(520f, 96f), HudStyle.Bold, 30f,
+                                     TextAlignmentOptions.MidlineLeft, "", fit: true, minW: 420f, maxW: 760f, accent: true, sideMargin: 580f);
+        AutoSize(toast, 16f);
 
-        // UI behaviours live on the HUD root.
+        // ---- bottom-left: test readouts
+        TextMeshProUGUI debug = Card(widgets, "Debug readouts", BL, new Vector2(24f, 24f), new Vector2(700f, 128f), HudStyle.Regular, 17f,
+                                     TextAlignmentOptions.BottomLeft, "", fit: true, minW: 300f, maxW: 780f, centreGap: 206f);
+        AutoSize(debug, 10f);
+        debug.color = HudStyle.TextDim;
+
+        // ---- bottom-centre: indicators and lights; vehicle / camera message above
+        var clusterGo = new GameObject("Indicators", typeof(RectTransform));
+        var cluster = (RectTransform)clusterGo.transform;
+        cluster.SetParent(widgets, false);
+        Place(cluster, BC, BC, new Vector2(0f, 24f), new Vector2(380f, 64f));
+        HudStyle.Panel(clusterGo, HudStyle.PanelColor);
+        Image left = Arrow(cluster, "Indicator left", new Vector2(-142f, 0f), false);
+        Image right = Arrow(cluster, "Indicator right", new Vector2(142f, 0f), true);
+        TextMeshProUGUI lightsLabel = Label(cluster, "Lights", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-90f, -22f), new Vector2(90f, 22f),
+                                            HudStyle.SemiBold, 20f, TextAlignmentOptions.Center, Color.white, "LIGHTS OFF");
+        lightsLabel.characterSpacing = 4f;
+        TextMeshProUGUI vehicleName = Card(widgets, "Vehicle name", BC, new Vector2(0f, 172f), new Vector2(500f, 50f), HudStyle.SemiBold, 24f,
+                                           TextAlignmentOptions.Center, "", fit: true, minW: 200f, maxW: 900f, sideMargin: 120f);
+        AutoSize(vehicleName, 14f);
+
+        // ---- bottom-right: speed and the speed-limit roundel
+        var speedCardGo = new GameObject("Speed", typeof(RectTransform));
+        var speedCard = (RectTransform)speedCardGo.transform;
+        speedCard.SetParent(widgets, false);
+        Place(speedCard, BR, BR, new Vector2(-24f, 24f), new Vector2(340f, 140f));
+        HudStyle.Panel(speedCardGo, HudStyle.PanelColor);
+        var roundelGo = new GameObject("Limit roundel", typeof(RectTransform), typeof(Image));
+        var roundel = (RectTransform)roundelGo.transform;
+        roundel.SetParent(speedCard, false);
+        Place(roundel, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(78f, 0f), new Vector2(108f, 108f));
+        var disc = roundelGo.GetComponent<Image>();
+        disc.sprite = HudStyle.DiscSprite;
+        disc.color = Color.white;
+        disc.raycastTarget = false;
+        var ringGo = new GameObject("Ring", typeof(RectTransform), typeof(Image));
+        var ringRt = (RectTransform)ringGo.transform;
+        ringRt.SetParent(roundel, false);
+        Stretch(ringRt);
+        var ring = ringGo.GetComponent<Image>();
+        ring.sprite = HudStyle.RingSprite;
+        ring.color = new Color(0.85f, 0.08f, 0.10f);
+        ring.raycastTarget = false;
+        TextMeshProUGUI limit = Label(roundel, "Limit", Vector2.zero, Vector2.one, new Vector2(14f, 14f), new Vector2(-14f, -14f),
+                                      HudStyle.Bold, 44f, TextAlignmentOptions.Center, new Color(0.08f, 0.08f, 0.08f), "50");
+        limit.enableAutoSizing = true;
+        limit.fontSizeMin = 20f;
+        limit.fontSizeMax = 46f;
+
+        // the scene's original speed text becomes the big number of the speed card
+        GameObject speedGo = GameObject.Find("SpeedText");
+        Require(speedGo, "GameObject 'SpeedText'");
+        var speedText = speedGo.GetComponent<TextMeshProUGUI>();
+        speedGo.transform.SetParent(speedCard, false);
+        Place((RectTransform)speedGo.transform, Vector2.one, Vector2.one, new Vector2(-24f, -2f), new Vector2(190f, 100f));
+        HudStyle.Font(speedText, HudStyle.Bold);
+        speedText.fontSize = 86f;
+        speedText.alignment = TextAlignmentOptions.TopRight;
+        speedText.outlineWidth = 0f;
+        speedText.color = Color.white;
+        speedText.text = "0";
+        Label(speedCard, "Unit", BR, BR, new Vector2(-150f, 10f), new Vector2(-24f, 40f), HudStyle.SemiBold, 22f,
+              TextAlignmentOptions.BottomRight, HudStyle.TextDim, "km/h");
+        var speed = GetOrAdd<SpeedDisplay>(canvasGo);
+        Set(speed, "car", car.State);
+        Set(speed, "label", speedText);
+
+        // ---- end-of-exam report (on top of everything, hides the widgets)
+        GameObject panel = BuildReportPanel(hudRt, out ReportTexts rt, out RawImage mapImage, out RectTransform markersRt);
+
+        // ---- behaviours (on the HUD root)
         var limitDisplay = hud.AddComponent<SpeedLimitDisplay>();
         Set(limitDisplay, "limits", exam.SpeedLimits);
         Set(limitDisplay, "car", car.State);
         Set(limitDisplay, "label", limit);
+        Set(limitDisplay, "speedReadout", speedText);
 
         var statusDisplay = hud.AddComponent<CarStatusDisplay>();
         Set(statusDisplay, "signals", car.Signals);
@@ -1295,14 +1387,21 @@ public static partial class TownBuilder
 
         var map = hud.AddComponent<FaultMapView>();
         Set(map, "mapCamera", exam.MapCamera);
-        Set(map, "image", mapGo.GetComponent<RawImage>());
+        Set(map, "image", mapImage);
         Set(map, "markerLayer", markersRt);
 
         var report = hud.AddComponent<ReportScreen>();
         Set(report, "runner", exam.Runner);
         Set(report, "fileWriter", exam.Writer);
         Set(report, "panel", panel);
-        Set(report, "reportText", reportText);
+        Set(report, "hudWidgets", widgetsGo.GetComponent<CanvasGroup>());
+        Set(report, "verdictText", rt.Verdict);
+        Set(report, "reasonText", rt.Reason);
+        Set(report, "durationText", rt.Duration);
+        Set(report, "minorText", rt.Minor);
+        Set(report, "seriousText", rt.Serious);
+        Set(report, "faultsText", rt.Faults);
+        Set(report, "savedText", rt.Saved);
         Set(report, "faultMap", map);
 
         var debugHud = hud.AddComponent<DebugHud>();
@@ -1322,25 +1421,224 @@ public static partial class TownBuilder
         Set(nameDisplay, "label", vehicleName);
         Set(nameDisplay, "cameraFollow", Camera.main.GetComponent<CameraFollow>());
 
-        MinimapBuilder.Build(hudRt, car.State, world.Graphics, minimapLayer,
+        MinimapBuilder.Build(widgets, car.State, world.Graphics, minimapLayer,
                              (1 << zonesLayer) | (1 << 5) | (1 << wheelsLayer));
     }
 
-    static TextMeshProUGUI UIText(RectTransform parent, string textName, Vector2 anchor, Vector2 pos, Vector2 size, float fontSize,
-                                  TextAlignmentOptions align, string text)
+    static string HelpText()
+    {
+        string K(string key) => $"<color=#FFFFFF><b>{key}</b></color>";
+        string H(string title) => $"<color=#4DA8FF><size=82%><b>{title}</b></size></color>";
+        const string col = "<pos=50%>";
+        return
+            H("DRIVE") + "\n" +
+            $"{K("W / Z")}  accelerate{col}{K("S")}  brake / reverse\n" +
+            $"{K("A-D / Q-D")}  steer{col}{K("Space")}  handbrake\n" +
+            $"{K("X / C")}  indicators{col}{K("H")}  horn    {K("L")}  lights\n" +
+            $"{K("V")}  vehicle (when stopped){col}{K("Tab")}  camera view\n" +
+            H("EXAM") + "\n" +
+            $"{K("Enter")}  finish{col}{K("R")}  restart\n" +
+            $"Parking: reverse into the coned bay, stop, {K("Space")}\n" +
+            H("TEST") + "\n" +
+            $"{K("F1 / F2 / F3")}  30 / 144 / free fps{col}{K("F4")}  trip reset\n" +
+            $"{K("1-9")}  teleport{col}{K("F5-F7")}  parking poses\n" +
+            $"{K("F8")}  time +3 h{col}{K("F9")}  graphics high / low\n" +
+            $"{K("F10")}  hide this card";
+    }
+
+    struct ReportTexts
+    {
+        public TextMeshProUGUI Verdict, Reason, Duration, Minor, Serious, Faults, Saved;
+    }
+
+    /// <summary>
+    /// The report screen: verdict, reason and three tiles on the left, the fault list under them
+    /// (auto-sized so it always fits), a footer (restart key, saved file) at the bottom, the fault map
+    /// on the right. Fixed zones: nothing can overlap whatever the number of faults or the path length.
+    /// </summary>
+    static GameObject BuildReportPanel(RectTransform hudRt, out ReportTexts t, out RawImage mapImage, out RectTransform markersRt)
+    {
+        var panel = new GameObject("Report panel", typeof(RectTransform), typeof(Image));
+        var panelRt = (RectTransform)panel.transform;
+        panelRt.SetParent(hudRt, false);
+        Stretch(panelRt);
+        panel.GetComponent<Image>().color = HudStyle.PanelSolid;
+
+        var colGo = new GameObject("Result", typeof(RectTransform));
+        var col = (RectTransform)colGo.transform;
+        col.SetParent(panelRt, false);
+        col.anchorMin = Vector2.zero;
+        col.anchorMax = Vector2.one;
+        col.offsetMin = new Vector2(72f, 40f);
+        col.offsetMax = new Vector2(-(56f + 800f + 48f), -60f);          // stops 48 px before the map tile
+
+        TextMeshProUGUI Top(string name, float y, float h, TMP_FontAsset face, float size, Color color, string text) =>
+            Label(col, name, new Vector2(0f, 1f), Vector2.one, new Vector2(0f, y - h), new Vector2(0f, y), face, size,
+                  TextAlignmentOptions.TopLeft, color, text);
+
+        TextMeshProUGUI kicker = Top("Kicker", 0f, 32f, HudStyle.SemiBold, 22f, HudStyle.TextDim, "DRIVING PERMIT EXAM  ·  RESULT");
+        kicker.characterSpacing = 6f;
+        t.Verdict = Top("Verdict", -34f, 108f, HudStyle.Bold, 100f, HudStyle.Green, "PASSED");
+        t.Reason = Top("Reason", -146f, 66f, HudStyle.Regular, 26f, Color.white, "");
+        t.Reason.textWrappingMode = TextWrappingModes.Normal;
+        t.Reason.enableAutoSizing = true;
+        t.Reason.fontSizeMin = 16f;
+        t.Reason.fontSizeMax = 26f;
+
+        t.Duration = Tile(col, "Time", 0, "TIME", Color.white);
+        t.Minor = Tile(col, "Minor", 1, "MINOR FAULTS", HudStyle.Amber);
+        t.Serious = Tile(col, "Serious", 2, "SERIOUS FAULTS", HudStyle.Red);
+
+        Top("Faults title", -346f, 32f, HudStyle.SemiBold, 22f, HudStyle.TextDim,
+            "FAULTS  <size=80%><color=#8796A5>the number is the marker on the map</color></size>").characterSpacing = 2f;
+        t.Faults = Label(col, "Faults", Vector2.zero, Vector2.one, new Vector2(0f, 78f), new Vector2(0f, -386f), HudStyle.Regular, 22f,
+                         TextAlignmentOptions.TopLeft, Color.white, "");
+        t.Faults.textWrappingMode = TextWrappingModes.Normal;
+        t.Faults.overflowMode = TextOverflowModes.Ellipsis;
+        t.Faults.enableAutoSizing = true;
+        t.Faults.fontSizeMin = 12f;
+        t.Faults.fontSizeMax = 22f;
+        t.Faults.lineSpacing = 8f;
+
+        // footer: restart key + saved file, one line each, never on top of the list
+        var keyGo = new GameObject("Restart key", typeof(RectTransform));
+        var keyRt = (RectTransform)keyGo.transform;
+        keyRt.SetParent(col, false);
+        Place(keyRt, Vector2.zero, Vector2.zero, Vector2.zero, new Vector2(176f, 46f));
+        HudStyle.Panel(keyGo, new Color(1f, 1f, 1f, 0.12f));
+        Label(keyRt, "Text", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, HudStyle.SemiBold, 21f, TextAlignmentOptions.Center, Color.white,
+              "<b>R</b>   Restart");
+        t.Saved = Label(col, "Saved", Vector2.zero, new Vector2(1f, 0f), new Vector2(196f, 0f), new Vector2(0f, 46f), HudStyle.Regular, 17f,
+                        TextAlignmentOptions.MidlineLeft, HudStyle.TextDim, "");
+        t.Saved.textWrappingMode = TextWrappingModes.NoWrap;
+        t.Saved.overflowMode = TextOverflowModes.Ellipsis;
+
+        // fault map on the right, on its own tile
+        var frameGo = new GameObject("Fault map frame", typeof(RectTransform));
+        var frame = (RectTransform)frameGo.transform;
+        frame.SetParent(panelRt, false);
+        Place(frame, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-56f, -14f), new Vector2(800f, 860f));
+        HudStyle.Panel(frameGo, HudStyle.TileColor);
+        var mapGo = new GameObject("Fault map", typeof(RectTransform), typeof(RawImage));
+        var mapRt = (RectTransform)mapGo.transform;
+        mapRt.SetParent(frame, false);
+        Place(mapRt, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 20f), new Vector2(760f, 760f));
+        mapImage = mapGo.GetComponent<RawImage>();
+        mapImage.raycastTarget = false;
+        var markersGo = new GameObject("Markers", typeof(RectTransform));
+        markersRt = (RectTransform)markersGo.transform;
+        markersRt.SetParent(mapRt, false);
+        Stretch(markersRt);
+        Label(frame, "Map title", new Vector2(0f, 1f), Vector2.one, new Vector2(24f, -64f), new Vector2(-24f, -14f), HudStyle.SemiBold, 22f,
+              TextAlignmentOptions.MidlineLeft, HudStyle.TextDim,
+              "FAULT MAP   <color=#FFC832>●</color> minor   <color=#FF5454>●</color> serious   <color=#8796A5><size=85%>north up</size></color>");
+        panel.SetActive(false);
+        return panel;
+    }
+
+    /// <summary>One of the three result tiles (value on top, caption under it).</summary>
+    static TextMeshProUGUI Tile(RectTransform col, string name, int index, string caption, Color valueColor)
+    {
+        var go = new GameObject(name + " tile", typeof(RectTransform));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(col, false);
+        Place(rt, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(index * 236f, -226f), new Vector2(220f, 100f));
+        HudStyle.Panel(go, HudStyle.TileColor);
+        TextMeshProUGUI value = Label(rt, "Value", new Vector2(0f, 1f), Vector2.one, new Vector2(18f, -62f), new Vector2(-12f, -6f),
+                                      HudStyle.Bold, 46f, TextAlignmentOptions.MidlineLeft, valueColor, "0");
+        Label(rt, "Caption", Vector2.zero, new Vector2(1f, 0f), new Vector2(18f, 8f), new Vector2(-12f, 34f), HudStyle.SemiBold, 16f,
+              TextAlignmentOptions.MidlineLeft, HudStyle.TextDim, caption).characterSpacing = 4f;
+        return value;
+    }
+
+    /// <summary>
+    /// A label on a dark rounded card. <paramref name="fit"/>: the card is as wide as its text and
+    /// hidden while the text is empty (HudCard). <paramref name="accent"/>: a bar in the text colour.
+    /// </summary>
+    static TextMeshProUGUI Card(RectTransform parent, string name, Vector2 anchor, Vector2 pos, Vector2 size, TMP_FontAsset face, float fontSize,
+                                TextAlignmentOptions align, string text, bool fit, float minW, float maxW, bool accent = false,
+                                float sideMargin = 0f, float centreGap = 0f)
+    {
+        var go = new GameObject(name + " card", typeof(RectTransform));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(parent, false);
+        Place(rt, anchor, anchor, pos, size);
+        Image bg = HudStyle.Panel(go, HudStyle.PanelColor);
+        const float padX = 22f, padY = 8f, bar = 8f;
+        Image accentImg = null;
+        if (accent)
+        {
+            var a = new GameObject("Accent", typeof(RectTransform), typeof(Image));
+            var art = (RectTransform)a.transform;
+            art.SetParent(rt, false);
+            art.anchorMin = Vector2.zero;
+            art.anchorMax = new Vector2(0f, 1f);
+            art.pivot = new Vector2(0f, 0.5f);
+            art.offsetMin = new Vector2(0f, 0f);
+            art.offsetMax = new Vector2(bar, 0f);
+            accentImg = HudStyle.Panel(a, Color.white);
+        }
+        float lead = accent ? bar : 0f;
+        TextMeshProUGUI label = Label(rt, name, Vector2.zero, Vector2.one, new Vector2(padX + lead, padY), new Vector2(-padX, -padY),
+                                      face, fontSize, align, Color.white, text);
+        label.textWrappingMode = TextWrappingModes.NoWrap;
+        var card = go.AddComponent<HudCard>();
+        Set(card, "label", label);
+        Set(card, "background", bg);
+        if (accentImg != null) Set(card, "accent", accentImg);
+        SetB(card, "fitWidth", fit);
+        SetF(card, "minWidth", minW);
+        SetF(card, "maxWidth", maxW);
+        SetF(card, "sideMargin", sideMargin);
+        SetF(card, "centreGap", centreGap);
+        var so = new SerializedObject(card);
+        so.FindProperty("padding").vector2Value = new Vector2(padX, padY);
+        so.ApplyModifiedPropertiesWithoutUndo();
+        return label;
+    }
+
+    static void AutoSize(TMP_Text t, float min)
+    {
+        t.enableAutoSizing = true;
+        t.fontSizeMax = t.fontSize;
+        t.fontSizeMin = min;
+    }
+
+    static Image Arrow(RectTransform parent, string name, Vector2 pos, bool mirror)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(parent, false);
+        Place(rt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), pos, new Vector2(56f, 44f));
+        if (mirror) rt.localScale = new Vector3(-1f, 1f, 1f);
+        var img = go.GetComponent<Image>();
+        img.sprite = HudStyle.IndicatorSprite;
+        img.preserveAspect = false;
+        img.raycastTarget = false;
+        img.color = new Color(1f, 1f, 1f, 0.2f);
+        return img;
+    }
+
+    /// <summary>A Barlow label stretched between two anchors with pixel offsets.</summary>
+    static TextMeshProUGUI Label(RectTransform parent, string textName, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax,
+                                 TMP_FontAsset face, float fontSize, TextAlignmentOptions align, Color color, string text)
     {
         var go = new GameObject(textName, typeof(RectTransform));
         var rt = (RectTransform)go.transform;
         rt.SetParent(parent, false);
-        Place(rt, anchor, anchor, pos, size);
+        rt.anchorMin = anchorMin;
+        rt.anchorMax = anchorMax;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.offsetMin = offsetMin;
+        rt.offsetMax = offsetMax;
         var tmp = go.AddComponent<TextMeshProUGUI>();
+        HudStyle.Font(tmp, face);
         tmp.text = text;
         tmp.fontSize = fontSize;
         tmp.alignment = align;
-        tmp.color = Color.white;
+        tmp.color = color;
         tmp.raycastTarget = false;
-        tmp.outlineWidth = 0.15f;
-        tmp.outlineColor = new Color32(0, 0, 0, 200);
+        tmp.textWrappingMode = TextWrappingModes.NoWrap;
         return tmp;
     }
 
@@ -1430,6 +1728,13 @@ public static partial class TownBuilder
     {
         var so = new SerializedObject(target);
         Prop(so, prop).floatValue = value;
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    static void SetB(Object target, string prop, bool value)
+    {
+        var so = new SerializedObject(target);
+        so.FindProperty(prop).boolValue = value;
         so.ApplyModifiedPropertiesWithoutUndo();
     }
 

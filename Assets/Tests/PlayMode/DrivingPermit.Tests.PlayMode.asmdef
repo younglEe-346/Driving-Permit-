@@ -5,6 +5,8 @@
         "DrivingPermit.Runtime",
         "DrivingPermit.Rules",
         "Unity.InputSystem",
+        "Unity.TextMeshPro",
+        "UnityEngine.UI",
         "UnityEngine.TestRunner"
     ],
     "includePlatforms": [],

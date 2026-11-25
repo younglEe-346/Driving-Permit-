@@ -1490,5 +1490,205 @@ namespace DrivingPermit.Tests
             foreach (GameObject go in people) Object.Destroy(go);
             Object.Destroy(holder);
         }
+
+        // ---------------------------------------------------------------- Round 2 step 3: text, HUD layout, signs
+
+        /// <summary>A rule the test can make raise any fault (to fill the report).</summary>
+        sealed class ScriptedRule : IRule
+        {
+            public string Name => "Scripted";
+            public event System.Action<Fault> FaultRaised;
+            public void Check(in DrivingSnapshot car) { }
+            public void Emit(Fault f) => FaultRaised?.Invoke(f);
+        }
+
+        static Canvas HudCanvas() => Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).First(c => c.isRootCanvas);
+
+        /// <summary>Lays the HUD out as on a w x h screen (canvas drawn by a camera into a w x h texture).</summary>
+        static IEnumerator LayOutAt(int w, int h, System.Action<Canvas> check)
+        {
+            Canvas canvas = HudCanvas();
+            Camera cam = Camera.main;
+            RenderMode mode = canvas.renderMode;
+            Camera oldCam = canvas.worldCamera;
+            var rt = new RenderTexture(w, h, 24);
+            canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            canvas.worldCamera = cam;
+            canvas.planeDistance = 1f;
+            cam.targetTexture = rt;
+            yield return null;                 // the canvas scaler and the cards (LateUpdate) follow the new size
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+            try { check(canvas); }
+            finally
+            {
+                cam.targetTexture = null;
+                canvas.renderMode = mode;
+                canvas.worldCamera = oldCam;
+                rt.Release();
+            }
+        }
+
+        static Rect CanvasRect(RectTransform r, Canvas canvas)
+        {
+            var c = new Vector3[4];
+            r.GetWorldCorners(c);
+            Vector3 a = canvas.transform.InverseTransformPoint(c[0]), b = canvas.transform.InverseTransformPoint(c[2]);
+            return Rect.MinMaxRect(a.x, a.y, b.x, b.y);
+        }
+
+        /// <summary>The visible HUD panels (active, background shown), by name, in canvas units.</summary>
+        static List<(string name, Rect rect)> VisiblePanels(Canvas canvas, params string[] names)
+        {
+            var list = new List<(string, Rect)>();
+            foreach (string n in names)
+            {
+                Transform t = canvas.GetComponentsInChildren<Transform>(false).FirstOrDefault(x => x.name == n);
+                if (t == null) continue;
+                var img = t.GetComponent<UnityEngine.UI.Graphic>();
+                if (img != null && !img.enabled) continue;
+                list.Add((n, CanvasRect((RectTransform)t, canvas)));
+            }
+            return list;
+        }
+
+        static void AssertNoOverlap(List<(string name, Rect rect)> panels, Rect screen, string where)
+        {
+            for (int i = 0; i < panels.Count; i++)
+            {
+                Rect a = panels[i].rect;
+                Assert.IsTrue(a.xMin >= screen.xMin - 1f && a.yMin >= screen.yMin - 1f && a.xMax <= screen.xMax + 1f && a.yMax <= screen.yMax + 1f,
+                              $"{where}: '{panels[i].name}' {a} is off the screen {screen}");
+                for (int j = i + 1; j < panels.Count; j++)
+                {
+                    Rect b = panels[j].rect;
+                    bool overlap = a.xMin < b.xMax - 1f && b.xMin < a.xMax - 1f && a.yMin < b.yMax - 1f && b.yMin < a.yMax - 1f;
+                    Assert.IsFalse(overlap, $"{where}: '{panels[i].name}' {a} overlaps '{panels[j].name}' {b}");
+                }
+            }
+        }
+
+        static readonly string[] HudPanels =
+        {
+            "Exam status card", "Controls", "Controls (folded) card", "Fault toast card", "Debug readouts card",
+            "Indicators", "Vehicle name card", "Speed", "Minimap", "Satnav",
+        };
+
+        static TMPro.TextMeshProUGUI HudLabel(string name) =>
+            HudCanvas().GetComponentsInChildren<TMPro.TextMeshProUGUI>(true).First(t => t.name == name);
+
+        [UnityTest]
+        public IEnumerator Hud_panels_never_overlap_on_wide_or_square_screens()
+        {
+            yield return Place(new Vector3(2f, 0.9f, -110f), 0f);
+            // the longest messages the HUD shows: a serious fault and a vehicle switch
+            TMPro.TextMeshProUGUI toast = HudLabel("Fault toast");
+            toast.color = new Color(1f, 0.3f, 0.3f);
+            toast.text = "SERIOUS FAULT - Pedestrian\n<size=70%>Drove onto the zebra crossing while a pedestrian was on it</size>";
+            HudLabel("Vehicle name").text = "Now driving: MOTORCYCLE   <size=70%>(V to change)</size>";
+            Assert.IsTrue(HudLabel("Help").text.Contains("F10"), "the controls card tells how to fold it");
+
+            var sizes = new[] { (1920, 1080), (1280, 720), (1024, 768), (2560, 1080), (1366, 768) };
+            foreach (var (w, h) in sizes)
+                yield return LayOutAt(w, h, canvas =>
+                {
+                    var panels = VisiblePanels(canvas, HudPanels);
+                    Debug.Log($"[Test] HUD at {w}x{h} (canvas {((RectTransform)canvas.transform).rect.size}): " +
+                              string.Join(", ", panels.Select(p => $"{p.name} {p.rect.width:0}x{p.rect.height:0}")));
+                    Assert.GreaterOrEqual(panels.Count, 9, "all panels visible");
+                    AssertNoOverlap(panels, ((RectTransform)canvas.transform).rect, $"{w}x{h}, controls open");
+                });
+
+            var help = Object.FindFirstObjectByType<HelpPanel>();
+            Assert.IsNotNull(help, "HelpPanel");
+            Assert.IsTrue(help.IsOpen, "the controls card is open at the start");
+            help.Toggle();
+            Assert.IsFalse(help.IsOpen, "F10 folds it");
+            yield return LayOutAt(1024, 768, canvas =>
+            {
+                var panels = VisiblePanels(canvas, HudPanels);
+                Assert.IsTrue(panels.Any(p => p.name == "Controls (folded) card"), "folded tab shown");
+                Assert.IsFalse(panels.Any(p => p.name == "Controls"), "full card hidden");
+                AssertNoOverlap(panels, ((RectTransform)canvas.transform).rect, "1024x768, controls folded");
+            });
+            // shots at 1920x1080, after the cards have fitted themselves to that size
+            yield return LayOutAt(1920, 1080, _ => SaveHudScreenshot("43_hud_layout_controls_folded.png"));
+            help.Toggle();
+            yield return LayOutAt(1920, 1080, _ => SaveHudScreenshot("42_hud_layout.png"));
+
+            // all HUD text is Barlow
+            foreach (TMPro.TextMeshProUGUI t in HudCanvas().GetComponentsInChildren<TMPro.TextMeshProUGUI>(true))
+                StringAssert.StartsWith("Barlow", t.font.name, $"'{t.name}' font");
+        }
+
+        [UnityTest]
+        public IEnumerator Help_card_folds_away_once_the_car_drives_off()
+        {
+            var help = Object.FindFirstObjectByType<HelpPanel>();
+            Assert.IsTrue(help.IsOpen);
+            yield return Place(new Vector3(2f, 0.7f, -140f), 0f);
+            yield return Drive(40f, 4f);
+            Assert.IsFalse(help.IsOpen, "folded when driving off");
+        }
+
+        [UnityTest]
+        public IEnumerator Result_screen_fits_a_long_fault_list_without_overlaps()
+        {
+            yield return Place(new Vector3(2f, 0.7f, -140f), 0f);
+            var rule = new ScriptedRule();
+            runner.Register(rule);
+            string[] what =
+            {
+                "62 km/h in a 50 zone for 3.1 s", "Did not stop at the STOP line (rolled over at 7 km/h)",
+                "Right turn without indicating", "Indicator left on 12 s after the turn",
+                "Crossed the line on red", "Drove onto the zebra crossing while a pedestrian was on it",
+            };
+            for (int i = 0; i < 14; i++)
+                rule.Emit(new Fault(i % 5 == 4 ? "Red light" : "Speed limit", i % 5 == 4 ? Severity.Serious : Severity.Minor,
+                                    12f + i * 17.3f, new Vector3(-150f + i * 21f, 0f, -110f + i * 15f), what[i % what.Length]));
+            runner.Finish();
+            for (int i = 0; i < 3; i++) yield return null;
+            Assert.IsTrue(GameObject.Find("Report panel") != null, "report shown");
+            var widgets = HudCanvas().GetComponentsInChildren<CanvasGroup>(true).First(g => g.name == "Widgets");
+            Assert.AreEqual(0f, widgets.alpha, "the driving HUD is hidden under the report");
+
+            TMPro.TextMeshProUGUI faults = HudLabel("Faults"), saved = HudLabel("Saved");
+            Assert.IsTrue(faults.text.Contains("14"), "all 14 faults listed");
+            StringAssert.Contains("Reports/report_", saved.text, "where the report was saved");
+            foreach (var (w, h) in new[] { (1920, 1080), (1280, 720), (1024, 768) })
+                yield return LayOutAt(w, h, canvas =>
+                {
+                    faults.ForceMeshUpdate();
+                    Assert.IsFalse(faults.isTextOverflowing, $"{w}x{h}: the fault list fits (font {faults.fontSize:0.0})");
+                    var parts = VisiblePanels(canvas, "Kicker", "Verdict", "Reason", "Time tile", "Minor tile", "Serious tile",
+                                              "Faults title", "Faults", "Restart key", "Saved", "Fault map frame");
+                    Debug.Log($"[Test] report at {w}x{h}: fault list font {faults.fontSize:0.0}, lines {faults.textInfo.lineCount}");
+                    Assert.AreEqual(11, parts.Count, "all report parts present");
+                    AssertNoOverlap(parts, ((RectTransform)canvas.transform).rect, $"report {w}x{h}");
+                });
+            SaveHudScreenshot("44_result_screen.png");
+            Time.timeScale = 1f;
+        }
+
+        [UnityTest]
+        public IEnumerator Road_signs_are_real_signs_not_words()
+        {
+            Assert.IsFalse(Object.FindObjectsByType<TMPro.TextMeshPro>(FindObjectsSortMode.None).Any(t => t.text == "ZEBRA" || t.text == "ROUNDABOUT"),
+                           "no sign spells out ZEBRA or ROUNDABOUT");
+            var crossingSigns = Object.FindObjectsByType<Transform>(FindObjectsSortMode.None).Where(t => t.name == "Pedestrian crossing sign").ToList();
+            Assert.AreEqual(ZebraCrossing.All.Count * 2, crossingSigns.Count, "a crossing sign each way at every zebra");
+            foreach (Transform s in crossingSigns)
+            {
+                ZebraCrossing z = ZebraCrossing.All.OrderBy(c => Vector3.Distance(c.Center, s.position)).First();
+                Assert.Less(Vector3.Distance(z.Center, s.position), 7f, "the sign stands at the crossing");
+                StringAssert.Contains("crossing", s.Find("Face").GetComponent<MeshRenderer>().sharedMaterial.name);
+            }
+            Assert.IsTrue(Object.FindObjectsByType<Transform>(FindObjectsSortMode.None).Where(t => t.name == "STOP sign")
+                                .All(t => t.Find("Face") != null), "STOP signs are octagons");
+            yield return null;
+            SaveCameraShot(new Vector3(3.6f, 2.1f, -68.5f), new Vector3(5.5f, 2.4f, -62.4f), "45_pedestrian_crossing_sign.png");
+            SaveCameraShot(new Vector3(-12f, 2.0f, -103.8f), new Vector3(-6.5f, 2.4f, -105.5f), "46_stop_sign.png");
+            SaveCameraShot(new Vector3(3.2f, 2.0f, 78.5f), new Vector3(5.5f, 2.4f, 84f), "47_roundabout_sign.png");
+        }
     }
 }

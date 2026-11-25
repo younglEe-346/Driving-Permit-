@@ -113,7 +113,7 @@ public static class MinimapBuilder
         RectTransform frame = Panel(hud, "Minimap", new Vector2(-30f, -25f), new Vector2(MapPx + 10f, MapPx + 10f));
         var frameImg = frame.gameObject.AddComponent<Image>();
         frameImg.sprite = circle;
-        frameImg.color = new Color(0f, 0f, 0f, 0.65f);
+        frameImg.color = HudStyle.PanelColor;
         frameImg.raycastTarget = false;
 
         var maskGo = new GameObject("Mask", typeof(RectTransform), typeof(Image), typeof(Mask));
@@ -150,9 +150,7 @@ public static class MinimapBuilder
         mso.ApplyModifiedPropertiesWithoutUndo();
 
         RectTransform panel = Panel(hud, "Satnav", new Vector2(-30f, -25f - MapPx - 22f), new Vector2(MapPx + 10f, 104f));
-        var bg = panel.gameObject.AddComponent<Image>();
-        bg.color = new Color(0f, 0f, 0f, 0.6f);
-        bg.raycastTarget = false;
+        HudStyle.Panel(panel.gameObject, HudStyle.PanelColor);           // same dark rounded card as the rest of the HUD
 
         var iconGo = new GameObject("Arrow", typeof(RectTransform), typeof(Image));
         var iconRt = (RectTransform)iconGo.transform;
@@ -222,9 +220,9 @@ public static class MinimapBuilder
         rt.anchoredPosition = pos;
         rt.sizeDelta = size;
         var t = go.AddComponent<TextMeshProUGUI>();
+        HudStyle.Font(t, style == FontStyles.Bold ? HudStyle.Bold : HudStyle.Regular);
         t.fontSize = fontSize;
         t.alignment = align;
-        t.fontStyle = style;
         t.color = Color.white;
         t.raycastTarget = false;
         t.text = "";
