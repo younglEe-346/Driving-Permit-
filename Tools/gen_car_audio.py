@@ -7,10 +7,11 @@ Writes, into Assets/Audio:
   engine_load.wav   2 s loop, same engine at 1500 rpm, harsher (throttle pressed)
   tyre_skid.wav     2 s loop, tyre screech (sideways slide): noise through tyre-like resonances
   tyre_scrub.wav    2 s loop, rubber scrub (locked or spinning wheel): low gritty noise
-  truck_idle.wav / truck_load.wav   2.4 s loops, 6-cylinder diesel at 1000 rpm (rumble + clatter)
   bike_idle.wav / bike_load.wav     2 s loops, 270-degree twin at 3000 rpm (uneven "potato" beat)
 
-    python Tools/gen_car_audio.py vehicles     writes only the truck and bike clips
+    python Tools/gen_car_audio.py vehicles     writes only the bike clips
+
+The truck engine and all brake sounds come from Tools/gen_truck_and_brake_audio.py.
 
 Both engine clips are "recorded" at 1500 rpm: CarAudio sets pitch = rpm / 1500.
 Every tone repeats a whole number of times in the clip, and the noise is cross-faded
@@ -171,30 +172,6 @@ def scrub(seconds, seed):
     return crossfade_loop(raw, n)
 
 
-def diesel(seconds, brightness_hz, clatter, seed):
-    """6-cylinder diesel at 1000 rpm: harmonics of 8.33 Hz (one 4-stroke cycle) with the firing
-    order (50 Hz) strongest, plus the diesel "clatter": short bright noise bursts at each firing."""
-    rng = random.Random(seed)
-    n = int(SR * seconds)
-    cycle = 1000.0 / 60.0 / 2.0            # 8.33 Hz: whole number of cycles in 2.4 s
-    parts = []
-    for k in range(1, 72):
-        f = cycle * k
-        amp = (1.5 if k % 6 == 0 else 0.35 if k % 3 == 0 else 0.12) / (k ** 0.7) * math.exp(-f / brightness_hz)
-        parts.append((2.0 * math.pi * f / SR, amp, rng.uniform(0.0, 2.0 * math.pi)))
-    hiss = loop_noise(n, rng, 3000.0, highpass=True)
-    period = SR / (cycle * 6.0)            # samples between firings (50 Hz)
-    out = []
-    for i in range(n):
-        s = 0.0
-        for w, amp, ph in parts:
-            s += amp * math.sin(w * i + ph)
-        t_fire = (i % period) / SR          # seconds since the last firing
-        s += clatter * hiss[i] * math.exp(-t_fire / 0.0025)
-        out.append(math.tanh(1.3 * s))
-    return out
-
-
 def twin(seconds, brightness_hz, grit, seed):
     """Twin-cylinder bike at 3000 rpm, 270-degree crank: two exhaust pulses per 4-stroke cycle
     (25 Hz), 270 and 450 degrees apart, so the beat is uneven. Each pulse rings a pipe resonance."""
@@ -222,8 +199,6 @@ def twin(seconds, brightness_hz, grit, seed):
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1 and sys.argv[1] == "vehicles":
-        write_wav("truck_idle.wav", diesel(2.4, brightness_hz=260.0, clatter=0.35, seed=11))
-        write_wav("truck_load.wav", diesel(2.4, brightness_hz=520.0, clatter=0.9, seed=12))
         write_wav("bike_idle.wav", twin(2.0, brightness_hz=800.0, grit=1.0, seed=13))
         write_wav("bike_load.wav", twin(2.0, brightness_hz=2000.0, grit=2.4, seed=14))
         sys.exit(0)

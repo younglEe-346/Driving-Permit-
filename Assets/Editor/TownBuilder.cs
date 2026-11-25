@@ -1015,6 +1015,7 @@ public static partial class TownBuilder
         SetArray(tyreAudio, "wheels", wheels);
         Set(tyreAudio, "skidSource", Loop("tyre_skid.wav", 0f));
         Set(tyreAudio, "scrubSource", Loop("tyre_scrub.wav", 0f));
+        AddBrakeAudio(audioGo, rig.State, controller2, BrakeAudio.Kind.Car);
 
         return rig;
     }

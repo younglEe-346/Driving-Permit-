@@ -72,6 +72,9 @@ public class CarController : VehicleDrive
     /// <summary>How hard the engine pushes, 0..1 (engine sound).</summary>
     public override float EngineLoad => engineLoad;
 
+    public override float BrakeEffort => brakeEffort;
+    public override bool Handbrake => input != null && input.Handbrake;
+
     /// <summary>True while ABS is releasing at least one wheel (HUD lamp).</summary>
     public override bool AbsActive => absActive;
 
@@ -83,7 +86,7 @@ public class CarController : VehicleDrive
     public override float SteerAngle => steerAngle;
 
     bool isBraking, isReversing, absActive;
-    float engineLoad, steerLimit;
+    float engineLoad, steerLimit, brakeEffort;
 
     void Awake()
     {
@@ -147,6 +150,7 @@ public class CarController : VehicleDrive
             brake = idleBrakeTorque;                           // no input: engine braking / hold
 
         isBraking = footBrake;
+        brakeEffort = footBrake ? brake / brakeTorque : 0f;
         isReversing = drive < 0f || (forwardKmh < -directionSwitchKmh && gas <= Deadzone);
         engineLoad = drive > 0f ? drive / motorTorque : drive < 0f ? -drive / reverseTorque : 0f;
 

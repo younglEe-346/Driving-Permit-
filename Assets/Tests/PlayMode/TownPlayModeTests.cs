@@ -1494,6 +1494,166 @@ namespace DrivingPermit.Tests
         // ---------------------------------------------------------------- Round 2 step 3: text, HUD layout, signs
 
         /// <summary>A rule the test can make raise any fault (to fill the report).</summary>
+        // ---------------------------------------------------------------- Round 2 step 4: truck engine and brake sounds
+
+        T ActiveFor<T>(VehicleDrive drive, System.Func<T, VehicleDrive> owner) where T : Object =>
+            Object.FindObjectsByType<T>(FindObjectsSortMode.None).Single(c => owner(c) == drive);
+
+        IEnumerator Accelerate(Keyboard kb, float kmh, float maxSeconds = 20f)
+        {
+            InputSystem.QueueStateEvent(kb, new KeyboardState(Key.W));
+            for (float t = 0f; t < maxSeconds && car.SpeedKmh < kmh; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+            Assert.GreaterOrEqual(car.SpeedKmh, kmh - 1f, $"reached {kmh} km/h");
+        }
+
+        IEnumerator BrakeToStop(Keyboard kb, System.Action perStep = null)
+        {
+            InputSystem.QueueStateEvent(kb, new KeyboardState(Key.S));
+            for (float t = 0f; t < 15f && car.SpeedKmh > 0.6f; t += Time.fixedDeltaTime)
+            {
+                yield return new WaitForFixedUpdate();
+                perStep?.Invoke();
+            }
+            InputSystem.QueueStateEvent(kb, new KeyboardState());       // let go before it reverses
+            for (int i = 0; i < 10; i++)
+            {
+                yield return new WaitForFixedUpdate();
+                perStep?.Invoke();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Truck_engine_crossfades_two_recordings_and_whistles_under_load()
+        {
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnPadIn(1, new Vector3(3000f, 0.9f, 2500f));
+                VehicleDrive truck = Switcher().Drive;
+                CarAudio engine = ActiveFor<CarAudio>(truck, a => a.Drive);
+                AudioSource[] loops = engine.GetComponents<AudioSource>()
+                    .Where(a => a.clip != null && a.clip.name.StartsWith("truck_") && a.clip.name != "truck_turbo").ToArray();
+                Assert.AreEqual(4, loops.Length, "two pairs: 800 and 1600 rpm");
+                Assert.IsTrue(loops.All(a => a.isPlaying), "all four loops run (volume does the mixing)");
+                Assert.Less(engine.HighMix, 0.1f, "idling: the 800 rpm pair");
+                Assert.Less(engine.Boost, 0.05f, "no boost at idle");
+
+                float maxMix = 0f, maxBoost = 0f, minPitch = 9f, maxPitch = 0f, maxRpm = 0f;
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.W));
+                for (float t = 0f; t < 14f; t += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    maxMix = Mathf.Max(maxMix, engine.HighMix);
+                    maxBoost = Mathf.Max(maxBoost, engine.Boost);
+                    maxRpm = Mathf.Max(maxRpm, engine.Rpm);
+                    AudioSource loudest = loops.OrderByDescending(a => a.volume).First();
+                    if (loudest.volume > 0.01f)
+                    {
+                        minPitch = Mathf.Min(minPitch, loudest.pitch);
+                        maxPitch = Mathf.Max(maxPitch, loudest.pitch);
+                    }
+                }
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+                Debug.Log($"[Test] truck engine: max rpm {maxRpm:0}, high-pair share up to {maxMix:0.00}, boost up to {maxBoost:0.00}, " +
+                          $"loudest loop pitched {minPitch:0.00}..{maxPitch:0.00}");
+                Assert.Greater(maxMix, 0.6f, "near the shift point the 1600 rpm pair takes over");
+                Assert.Greater(maxBoost, 0.3f, "the turbo spools up when pulling");
+                Assert.That(minPitch, Is.GreaterThan(0.68f), "never pitched far down");
+                Assert.That(maxPitch, Is.LessThan(1.45f), "never pitched far up (the old truck went to 2.1x)");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Truck_air_brakes_hiss_on_release_and_blast_when_parked()
+        {
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnPadIn(1, new Vector3(3000f, 0.9f, 2500f));
+                VehicleDrive truck = Switcher().Drive;
+                BrakeAudio brakes = ActiveFor<BrakeAudio>(truck, b => b.Drive);
+                Assert.AreEqual("abs_air", brakes.GetComponents<AudioSource>().First(a => a.clip != null && a.clip.name.StartsWith("abs")).clip.name);
+
+                yield return Accelerate(kb, 35f);
+                int before = brakes.OneShotsPlayed;
+                yield return BrakeToStop(kb);
+                yield return Simulate(0.2f);
+                Assert.Greater(brakes.OneShotsPlayed, before, "brake valve exhausts when the brake comes off");
+                Assert.AreEqual("air_release", brakes.LastOneShot.name);
+
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.Space));
+                yield return Simulate(0.2f);
+                Assert.AreEqual("air_park", brakes.LastOneShot.name, "parking brake set: the big blast");
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+                yield return Simulate(0.2f);
+                Assert.AreEqual("air_unpark", brakes.LastOneShot.name, "parking brake off: spring brakes charge");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Car_brakes_squeal_at_the_end_of_a_stop_and_buzz_with_abs()
+        {
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnPadIn(0, new Vector3(3000f, 0.9f, 2500f));
+                controller.enabled = true;
+                BrakeAudio brakes = ActiveFor<BrakeAudio>(controller, b => b.Drive);
+                Assert.AreEqual("handbrake_ratchet", Get<AudioClip>(brakes, "parkSet").name);
+
+                // a few ordinary stops from 30 km/h: some squeal, and only at the very end
+                int squealing = 0;
+                float squealAboveTen = 0f, peakAll = 0f;
+                for (int stop = 0; stop < 5 && squealing < 1; stop++)
+                {
+                    yield return Accelerate(kb, 30f);
+                    float peak = 0f;
+                    yield return BrakeToStop(kb, () =>
+                    {
+                        peak = Mathf.Max(peak, brakes.Squeal);
+                        if (car.SpeedKmh > 10f) squealAboveTen = Mathf.Max(squealAboveTen, brakes.Squeal);
+                    });
+                    peakAll = Mathf.Max(peakAll, peak);
+                    if (peak > 0.25f) squealing++;
+                }
+                Debug.Log($"[Test] car squeal: peak {peakAll:0.00}, above 10 km/h {squealAboveTen:0.000}");
+                Assert.GreaterOrEqual(squealing, 1, "brakes squeal on some stops");
+                Assert.Less(squealAboveTen, 0.02f, "never at speed");
+
+                // handbrake pulled while stopped: ratchet
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.Space));
+                yield return Simulate(0.2f);
+                Assert.AreEqual("handbrake_ratchet", brakes.LastOneShot.name);
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+                yield return Simulate(0.2f);
+
+                // emergency stop from 70: the ABS modulator buzzes
+                yield return Accelerate(kb, 70f, 30f);
+                float absPeak = 0f;
+                yield return BrakeToStop(kb, () => absPeak = Mathf.Max(absPeak, brakes.Abs));
+                Debug.Log($"[Test] car ABS sound peak {absPeak:0.00}, pulses {controller.AbsPulses}");
+                Assert.Greater(absPeak, 0.5f, "ABS is heard while it works");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
+        static T Get<T>(Object target, string field) where T : Object =>
+            (T)target.GetType().GetField(field, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(target);
+
         sealed class ScriptedRule : IRule
         {
             public string Name => "Scripted";

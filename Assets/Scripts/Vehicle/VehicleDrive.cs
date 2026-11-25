@@ -12,6 +12,10 @@ public abstract class VehicleDrive : MonoBehaviour
     public abstract bool IsReversing { get; }
     /// <summary>Throttle actually sent to the engine, 0..1.</summary>
     public abstract float EngineLoad { get; }
+    /// <summary>How hard the foot brake is braking, 0..1 (0 when not braking, also while reversing): brake sounds.</summary>
+    public abstract float BrakeEffort { get; }
+    /// <summary>Handbrake / parking brake (bike: rear brake lever) held.</summary>
+    public abstract bool Handbrake { get; }
     public abstract bool AbsActive { get; }
     public abstract int AbsPulses { get; }
     /// <summary>Steering lock allowed at the current speed, degrees.</summary>

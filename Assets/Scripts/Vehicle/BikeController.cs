@@ -81,9 +81,11 @@ public class BikeController : VehicleDrive
     float steerAngle, lean, spinFront, spinRear, foot;
     Quaternion steerRest, frontRest, rearRest, legRest;
     bool isBraking, isReversing, absActive;
-    float engineLoad, steerLimit;
+    float engineLoad, steerLimit, brakeEffort;
 
     public override bool IsBraking => isBraking;
+    public override float BrakeEffort => brakeEffort;
+    public override bool Handbrake => input != null && input.Handbrake;
     public override bool IsReversing => isReversing;
     public override float EngineLoad => engineLoad;
     public override bool AbsActive => absActive;
@@ -147,6 +149,7 @@ public class BikeController : VehicleDrive
         else if (pedal > Deadzone) drive = forwardKmh > -maxReverseKmh ? -reverseTorque * pedal : 0f;
 
         isBraking = footBrake;
+        brakeEffort = footBrake ? Mathf.Clamp01(brake) : 0f;
         isReversing = drive < 0f || (forwardKmh < -directionSwitchKmh && gas <= Deadzone);
         engineLoad = drive > 0f ? drive / motorTorque : drive < 0f ? 0.2f : 0f;
         rearWheel.motorTorque = drive;

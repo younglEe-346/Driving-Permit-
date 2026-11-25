@@ -389,25 +389,88 @@ public static partial class TownBuilder
         return l;
     }
 
-    /// <summary>Engine (2 loops) + tyre (2 loops) sounds, like the car's.</summary>
+    /// <summary>A looping 2D source on <paramref name="go"/> playing Assets/Audio/<paramref name="clip"/>, silent until a script sets its volume.</summary>
+    static AudioSource AudioLoop(GameObject go, string clip)
+    {
+        var s = go.AddComponent<AudioSource>();
+        s.clip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioFolder + clip);
+        Require(s.clip, AudioFolder + clip);
+        s.loop = true;
+        s.playOnAwake = false;
+        s.spatialBlend = 0f;
+        s.priority = 64;
+        s.volume = 0f;
+        return s;
+    }
+
+    static AudioClip Clip(string clip)
+    {
+        var c = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioFolder + clip);
+        Require(c, AudioFolder + clip);
+        return c;
+    }
+
+    /// <summary>
+    /// Brake sounds (<see cref="BrakeAudio"/>) for one vehicle: squeal, ABS and the parking brake.
+    /// Car: disc squeal, hydraulic ABS, handbrake ratchet. Truck: lower drum squeal, air ABS, air
+    /// valve on brake release, air parking brake. Motorcycle: small high squeal, quieter ABS.
+    /// </summary>
+    static BrakeAudio AddBrakeAudio(GameObject go, CarState state, VehicleDrive drive, BrakeAudio.Kind kind)
+    {
+        var b = go.AddComponent<BrakeAudio>();
+        Set(b, "car", state);
+        Set(b, "drive", drive);
+        Set(b, "squealSource", AudioLoop(go, "brake_squeal.wav"));
+        Set(b, "absSource", AudioLoop(go, kind == BrakeAudio.Kind.Truck ? "abs_air.wav" : "abs_buzz.wav"));
+        var shots = go.AddComponent<AudioSource>();
+        shots.playOnAwake = false;
+        shots.loop = false;
+        shots.spatialBlend = 0f;
+        shots.priority = 80;
+        Set(b, "oneShots", shots);
+        SetEnum(b, "kind", (int)kind);
+        switch (kind)
+        {
+            case BrakeAudio.Kind.Car:
+                SetI(b, "seed", 1);
+                SetF(b, "squealVolume", 0.14f);
+                SetF(b, "absVolume", 0.3f);
+                Set(b, "parkSet", Clip("handbrake_ratchet.wav"));
+                Set(b, "parkRelease", Clip("handbrake_release.wav"));
+                break;
+            case BrakeAudio.Kind.Truck:
+                SetI(b, "seed", 2);
+                SetF(b, "squealVolume", 0.22f);
+                SetF(b, "squealPitch", 0.72f);          // drum brakes sing lower (about 2.1 kHz)
+                SetF(b, "absVolume", 0.35f);
+                Set(b, "airRelease", Clip("air_release.wav"));
+                SetF(b, "airReleaseVolume", 0.45f);
+                Set(b, "parkSet", Clip("air_park.wav"));
+                SetF(b, "parkVolume", 0.7f);
+                Set(b, "parkRelease", Clip("air_unpark.wav"));
+                SetF(b, "parkReleaseVolume", 0.4f);
+                break;
+            default:
+                SetI(b, "seed", 3);
+                SetF(b, "squealVolume", 0.1f);
+                SetF(b, "squealPitch", 1.18f);
+                SetF(b, "absVolume", 0.22f);
+                SetF(b, "absPitch", 1.25f);
+                break;
+        }
+        return b;
+    }
+
+    /// <summary>Engine (2 loops, or 4 with a high-rpm pair, + turbo) + tyre (2 loops) + brake sounds, like the car's.</summary>
     static TyreAudio MakeAudio(Transform kit, CarRig car, VehicleDrive drive, string idleClip, string loadClip,
                                WheelCollider[] wheels, float clipRpm, float idleRpm, float shiftUp, float afterShift,
-                               float launch, float[] gears, float idleVolume, float loadVolume)
+                               float launch, float[] gears, float idleVolume, float loadVolume, BrakeAudio.Kind brakes,
+                               string idleHighClip = null, string loadHighClip = null, float highClipRpm = 0f,
+                               string turboClip = null)
     {
         var go = new GameObject("Audio");
         go.transform.SetParent(kit, false);
-        AudioSource Loop(string clip)
-        {
-            var s = go.AddComponent<AudioSource>();
-            s.clip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioFolder + clip);
-            Require(s.clip, AudioFolder + clip);
-            s.loop = true;
-            s.playOnAwake = false;
-            s.spatialBlend = 0f;
-            s.priority = 64;
-            s.volume = 0f;
-            return s;
-        }
+        AudioSource Loop(string clip) => AudioLoop(go, clip);
         var engine = go.AddComponent<CarAudio>();
         Set(engine, "car", car.State);
         Set(engine, "controller", drive);
@@ -421,12 +484,35 @@ public static partial class TownBuilder
         SetFloats(engine, "gearTopKmh", gears);
         SetF(engine, "idleVolume", idleVolume);
         SetF(engine, "loadVolume", loadVolume);
+        if (idleHighClip != null)
+        {
+            Set(engine, "engineIdleHigh", Loop(idleHighClip));
+            Set(engine, "engineLoadHigh", Loop(loadHighClip));
+            SetF(engine, "highClipRpm", highClipRpm);
+        }
+        if (turboClip != null) Set(engine, "turbo", Loop(turboClip));
 
         var tyres = go.AddComponent<TyreAudio>();
         Set(tyres, "car", car.State);
         SetArray(tyres, "wheels", wheels);
         Set(tyres, "skidSource", Loop("tyre_skid.wav"));
         Set(tyres, "scrubSource", Loop("tyre_scrub.wav"));
+        if (brakes == BrakeAudio.Kind.Truck)
+        {
+            // big tyres: lower screech and a deeper scrub
+            SetV2(tyres, "skidPitch", new Vector2(0.72f, 0.88f));
+            SetV2(tyres, "scrubPitch", new Vector2(0.55f, 0.95f));
+        }
+        else if (brakes == BrakeAudio.Kind.Motorcycle)
+        {
+            // one narrow tyre at each end: higher, thinner, quieter
+            SetV2(tyres, "skidPitch", new Vector2(1.02f, 1.2f));
+            SetV2(tyres, "scrubPitch", new Vector2(0.85f, 1.35f));
+            SetF(tyres, "skidVolume", 0.4f);
+            SetF(tyres, "scrubVolume", 0.38f);
+        }
+
+        AddBrakeAudio(go, car.State, drive, brakes);
         return tyres;
     }
 
@@ -539,9 +625,11 @@ public static partial class TownBuilder
             MakeHeadlight(kit, kit, new Vector3(-0.91f, 0.23f, 3.5f), 55f, 70f, 9f),
             MakeHeadlight(kit, kit, new Vector3(0.91f, 0.23f, 3.5f), 55f, 70f, 9f),
         };
-        // Diesel: 6 cylinders, idles at 650 rpm, shifts at 2100 rpm through 7 short gears.
+        // Diesel: 6 cylinders, idles at 650 rpm, shifts at 1900 rpm through 7 short gears. Two clip pairs
+        // (800 and 1600 rpm) cross-faded by rpm, and a turbo that whistles when pulling.
         TyreAudio tyres = MakeAudio(kit, car, drive, "truck_idle.wav", "truck_load.wav", wheels,
-            1000f, 650f, 2100f, 1300f, 750f, new[] { 10f, 20f, 32f, 45f, 60f, 75f, 90f }, 0.45f, 0.65f);
+            800f, 650f, 1900f, 1250f, 750f, new[] { 10f, 20f, 32f, 45f, 60f, 75f, 90f }, 0.55f, 0.95f,
+            BrakeAudio.Kind.Truck, "truck_idle_high.wav", "truck_load_high.wav", 1600f, "truck_turbo.wav");
 
         return new KitSpec
         {
@@ -621,7 +709,8 @@ public static partial class TownBuilder
         Light lamp = MakeHeadlight(steer, kit, new Vector3(0f, 0.34f, 0.86f), 45f, 60f, 7f);
         // Twin cylinder: idles at 1300 rpm, revs to 8500 through 6 gears.
         TyreAudio tyres = MakeAudio(kit, car, drive, "bike_idle.wav", "bike_load.wav", new[] { front, rear },
-            3000f, 1300f, 8500f, 5500f, 2500f, new[] { 20f, 40f, 60f, 85f, 110f, 140f }, 0.35f, 0.6f);
+            3000f, 1300f, 8500f, 5500f, 2500f, new[] { 20f, 40f, 60f, 85f, 110f, 140f }, 0.35f, 0.6f,
+            BrakeAudio.Kind.Motorcycle);
 
         return new KitSpec
         {
