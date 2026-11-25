@@ -6,15 +6,15 @@ using UnityEngine.UI;
 /// A small top-down camera that follows the car and turns with it (heading-up, like a satnav),
 /// rendered into a 256 px texture shown in the HUD. It zooms out a little with speed.
 /// Cheap: low resolution, no shadows, no post-processing, and it can render every other frame
-/// (<see cref="renderEveryOtherFrame"/>, on in LOW graphics).
+/// (<see cref="renderEveryOtherFrame"/>, on in Low graphics).
 /// </summary>
 public class Minimap : MonoBehaviour
 {
     [SerializeField] Camera mapCamera;
     [SerializeField] CarState car;
     [SerializeField] RawImage image;
-    [Tooltip("Optional: when graphics are LOW the map renders every other frame.")]
-    [SerializeField] GraphicsToggle graphics;
+    [Tooltip("Optional: when graphics are Low the map renders every other frame.")]
+    [SerializeField] GraphicsQuality graphics;
     [SerializeField] int textureSize = 256;
     [SerializeField] float height = 120f;
     [Tooltip("Half the map height in metres when stopped, and at 90 km/h.")]
@@ -69,7 +69,7 @@ public class Minimap : MonoBehaviour
         Vector3 p = car.Position + new Vector3(ahead.x, 0f, ahead.z);
         mapCamera.transform.SetPositionAndRotation(new Vector3(p.x, height, p.z), rot);
 
-        bool skip = (renderEveryOtherFrame || (graphics != null && !graphics.IsHigh)) && (Time.frameCount & 1) == 1;
+        bool skip = (renderEveryOtherFrame || (graphics != null && graphics.Tier == DrivingPermit.Rules.GraphicsTier.Low)) && (Time.frameCount & 1) == 1;
         mapCamera.enabled = !skip;
     }
 }

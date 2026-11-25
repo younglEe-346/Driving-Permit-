@@ -12,8 +12,8 @@ public class DebugHud : MonoBehaviour
     [SerializeField] TextMeshProUGUI label;
     [Tooltip("Optional: shows the time of day.")]
     [SerializeField] DayNightCycle dayNight;
-    [Tooltip("Optional: shows HIGH / LOW graphics.")]
-    [SerializeField] GraphicsToggle graphics;
+    [Tooltip("Optional: shows the graphics tier (LOW / MEDIUM / HIGH, AUTO or fixed).")]
+    [SerializeField] GraphicsQuality graphics;
     [Tooltip("Optional: shows ABS, steering lock and body roll.")]
     [SerializeField] VehicleDrive controller;
     [SerializeField] VehicleStability stability;
@@ -71,7 +71,8 @@ public class DebugHud : MonoBehaviour
             int h = (int)dayNight.Hours, m = (int)((dayNight.Hours - h) * 60f);
             label.text += $"\nTIME [F8] {h:00}:{m:00} {(dayNight.IsNight ? "NIGHT" : "DAY")}";
         }
-        if (graphics != null) label.text += $"   GFX [F9] {(graphics.IsHigh ? "HIGH" : "LOW")}";
+        if (graphics != null)
+            label.text += $"   GFX [F9] {graphics.Tier.ToString().ToUpperInvariant()}{(graphics.Auto ? " AUTO" : "")}";
         VehicleDrive drive = controller;
         VehicleStability roll = stability;
         TyreAudio tyreSound = tyres;

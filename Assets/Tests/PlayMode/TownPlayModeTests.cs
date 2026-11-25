@@ -6,6 +6,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
@@ -1816,6 +1817,8 @@ namespace DrivingPermit.Tests
             TMPro.TextMeshProUGUI toast = HudLabel("Fault toast");
             toast.color = new Color(1f, 0.3f, 0.3f);
             toast.text = "SERIOUS FAULT - Pedestrian\n<size=70%>Drove onto the zebra crossing while a pedestrian was on it</size>";
+            // the card clears itself 2.5 s after the last switch: freeze it so slow frames cannot hide it mid-test
+            Object.FindFirstObjectByType<VehicleNameDisplay>().enabled = false;
             HudLabel("Vehicle name").text = "Now driving: MOTORCYCLE   <size=70%>(V to change)</size>";
             Assert.IsTrue(HudLabel("Help").text.Contains("F10"), "the controls card tells how to fold it");
 
@@ -1920,6 +1923,141 @@ namespace DrivingPermit.Tests
             SaveCameraShot(new Vector3(3.6f, 2.1f, -68.5f), new Vector3(5.5f, 2.4f, -62.4f), "45_pedestrian_crossing_sign.png");
             SaveCameraShot(new Vector3(-12f, 2.0f, -103.8f), new Vector3(-6.5f, 2.4f, -105.5f), "46_stop_sign.png");
             SaveCameraShot(new Vector3(3.2f, 2.0f, 78.5f), new Vector3(5.5f, 2.4f, 84f), "47_roundabout_sign.png");
+        }
+
+        // ---------------------------------------------------------------- Round 2 step 6: graphics tiers
+
+        /// <summary>Renders the main camera (with its post-processing) from a fixed pose; returns the mean ms per frame.</summary>
+        static float MainCameraShot(Vector3 from, Vector3 lookAt, string file, int timedFrames)
+        {
+            Camera cam = Camera.main;
+            Vector3 oldPos = cam.transform.position;
+            Quaternion oldRot = cam.transform.rotation;
+            var rt = new RenderTexture(1920, 1080, 24);
+            var tex = new Texture2D(1920, 1080, TextureFormat.RGB24, false);
+            try
+            {
+                cam.transform.position = from;
+                cam.transform.LookAt(lookAt);
+                cam.targetTexture = rt;
+                RenderTexture.active = rt;
+                for (int i = 0; i < 5; i++)                          // warm up (shader variants compile)
+                {
+                    cam.Render();
+                    tex.ReadPixels(new Rect(0, 0, 1, 1), 0, 0);
+                }
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                for (int i = 0; i < timedFrames; i++)
+                {
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    tex.ReadPixels(new Rect(0, 0, 1, 1), 0, 0);       // waits for the GPU
+                }
+                float ms = timedFrames > 0 ? (float)watch.Elapsed.TotalMilliseconds / timedFrames : 0f;
+                cam.Render();
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, 1920, 1080), 0, 0);
+                tex.Apply();
+                string dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "Screenshots"));
+                if (System.IO.Directory.Exists(dir)) System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, file), tex.EncodeToPNG());
+                return ms;
+            }
+            finally
+            {
+                RenderTexture.active = null;
+                cam.targetTexture = null;
+                cam.transform.SetPositionAndRotation(oldPos, oldRot);
+                Object.Destroy(tex);
+                rt.Release();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Graphics_tiers_trade_looks_for_speed_and_auto_follows_the_frame_rate()
+        {
+            var gfx = Object.FindFirstObjectByType<GraphicsQuality>();
+            Assert.IsNotNull(gfx, "GraphicsQuality");
+            Assert.AreEqual(GraphicsTier.High, gfx.Tier, "batch mode (tests, screenshots) starts on High");
+            Assert.IsFalse(gfx.Auto);
+            Debug.Log($"[Test] graphics: this machine ({SystemInfo.graphicsDeviceName}) detects {gfx.Detected}: {gfx.DetectedReason}");
+
+            Camera cam = Camera.main;
+            var camData = cam.GetUniversalAdditionalCameraData();
+            Light sun = GameObject.Find("Directional Light").GetComponent<Light>();
+            string[] names = { "Low", "Medium", "High" };
+            int startLevel = QualitySettings.GetQualityLevel();
+            var ms = new float[3];
+            var urp = new UniversalRenderPipelineAsset[3];
+            try
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    gfx.Set((GraphicsTier)i);
+                    yield return null;
+                    yield return null;
+                    Assert.AreEqual(names[i], QualitySettings.names[QualitySettings.GetQualityLevel()], "quality level follows the tier");
+                    urp[i] = UniversalRenderPipeline.asset;
+                    Assert.AreSame(QualitySettings.renderPipeline, urp[i], "the tier's URP asset is the active one");
+                    ms[i] = MainCameraShot(new Vector3(9f, 3.4f, -140f), new Vector3(-1f, 1f, -104f), $"{49 + i}_graphics_{names[i].ToLowerInvariant()}.png", 30);
+                    Debug.Log($"[Test] graphics {names[i]}: scale {urp[i].renderScale:0.00}, HDR {urp[i].supportsHDR}, shadows {urp[i].shadowDistance:0} m x{urp[i].shadowCascadeCount}, " +
+                              $"AA {camData.antialiasing}, post {camData.renderPostProcessing}, sun {sun.shadows}, far {cam.farClipPlane:0} m, {ms[i]:0.0} ms/frame at 1920x1080");
+                }
+
+                Assert.Less(urp[0].renderScale, 1f, "Low renders fewer pixels");
+                Assert.IsFalse(urp[0].supportsHDR, "Low: no HDR buffer");
+                Assert.AreEqual(1, urp[0].shadowCascadeCount);
+                Assert.AreEqual(2, urp[1].shadowCascadeCount);
+                Assert.AreEqual(4, urp[2].shadowCascadeCount);
+                Assert.Less(urp[0].shadowDistance, urp[1].shadowDistance);
+                Assert.Less(urp[1].shadowDistance, urp[2].shadowDistance);
+                Assert.AreEqual(AntialiasingMode.SubpixelMorphologicalAntiAliasing, camData.antialiasing, "High: SMAA");
+                Assert.IsTrue(camData.renderPostProcessing, "High: bloom and tonemapping");
+                Assert.AreEqual(LightShadows.Soft, sun.shadows);
+                gfx.Set(GraphicsTier.Medium);
+                Assert.AreEqual(AntialiasingMode.FastApproximateAntialiasing, camData.antialiasing, "Medium: FXAA");
+                gfx.Set(GraphicsTier.Low);
+                Assert.IsFalse(camData.renderPostProcessing, "Low: no post-processing");
+                Assert.AreEqual(AntialiasingMode.None, camData.antialiasing);
+                Assert.AreEqual(LightShadows.Hard, sun.shadows, "Low: hard shadows, but still shadows");
+                Assert.IsTrue(RenderSettings.fog, "fog on every tier (it hides the shorter view distance)");
+                Assert.Less(cam.farClipPlane, 400f);
+
+                // Auto: lots of headroom climbs a tier at a time; slowness steps down; a tier that was too slow is never tried again.
+                gfx.SetAuto();
+                Assert.IsTrue(gfx.Auto);
+                Assert.AreEqual(gfx.Detected, gfx.Tier, "auto starts from the hardware's tier");
+                var changes = new List<string>();
+                System.Action<GraphicsTier> log = t => changes.Add($"{t} ({gfx.Reason})");
+                gfx.Changed += log;
+                gfx.SimulatedFrameSeconds = 1f / 200f;
+                for (int f = 0; f < 12000 && gfx.Tier != GraphicsTier.High; f++) yield return null;
+                Assert.AreEqual(GraphicsTier.High, gfx.Tier, "200 fps for long enough: up to High");
+                gfx.SimulatedFrameSeconds = 1f / 25f;
+                for (int f = 0; f < 2000 && gfx.Tier != GraphicsTier.Low; f++) yield return null;
+                Assert.AreEqual(GraphicsTier.Low, gfx.Tier, "25 fps: down to Low, a tier at a time");
+                gfx.SimulatedFrameSeconds = 1f / 200f;
+                for (int f = 0; f < 6000; f++) yield return null;      // 30 s of fast frames
+                Assert.AreEqual(GraphicsTier.Low, gfx.Tier, "Medium was too slow: auto does not go back up to it");
+                gfx.Changed -= log;
+                Debug.Log("[Test] graphics auto: " + string.Join(" -> ", changes));
+
+                // F9 cycles AUTO, LOW, MEDIUM, HIGH, AUTO.
+                gfx.Cycle();
+                Assert.IsFalse(gfx.Auto);
+                Assert.AreEqual(GraphicsTier.Low, gfx.Tier);
+                gfx.Cycle();
+                Assert.AreEqual(GraphicsTier.Medium, gfx.Tier);
+                gfx.Cycle();
+                Assert.AreEqual(GraphicsTier.High, gfx.Tier);
+                gfx.Cycle();
+                Assert.IsTrue(gfx.Auto);
+                Assert.AreEqual(gfx.Detected, gfx.Tier);
+            }
+            finally
+            {
+                gfx.SimulatedFrameSeconds = 0f;
+                QualitySettings.SetQualityLevel(startLevel, true);
+            }
         }
     }
 }

@@ -80,6 +80,7 @@ public static partial class TownBuilder
         minimapLayer = EnsureLayer("Minimap");
         IgnoreLayerCollision(wheelsLayer, zonesLayer);
         TownArt.MakeTextures();
+        GraphicsTiers.Ensure();                  // Low / Medium / High quality levels and their URP assets
         CreateMaterials();
         HudStyle.Prepare();                      // Barlow fonts (default TMP font), UI sprites
         foreach (string face in new[] { "crossing", "stop", "roundabout" })
@@ -1025,7 +1026,7 @@ public static partial class TownBuilder
     sealed class WorldRig
     {
         public DayNightCycle DayNight;
-        public GraphicsToggle Graphics;
+        public GraphicsQuality Graphics;
     }
 
     static WorldRig SetupWorld(CarRig car, SessionInput session, GameObject lightPools)
@@ -1070,7 +1071,7 @@ public static partial class TownBuilder
         nightOnly.GetArrayElementAtIndex(0).objectReferenceValue = lightPools;
         nso.ApplyModifiedPropertiesWithoutUndo();
 
-        // Post-processing: subtle bloom so lamps and windows glow (F9 switches it off for weak PCs).
+        // Post-processing: subtle bloom so lamps and windows glow. GraphicsQuality turns it off on Low.
         var cam = Camera.main;
         Require(cam, "Main Camera");
         var camData = cam.GetUniversalAdditionalCameraData();
@@ -1083,10 +1084,11 @@ public static partial class TownBuilder
         volume.isGlobal = true;
         volume.sharedProfile = TownArt.PostFxProfile();
 
-        rig.Graphics = root.AddComponent<GraphicsToggle>();
+        rig.Graphics = root.AddComponent<GraphicsQuality>();
         Set(rig.Graphics, "session", session);
         Set(rig.Graphics, "mainCamera", cam);
         Set(rig.Graphics, "sun", sun);
+        Set(rig.Graphics, "volume", volume);
 
         // Civilians on the pavements (NavMesh baked from the walkways).
         var civRoot = new GameObject("Civilians");
@@ -1443,7 +1445,7 @@ public static partial class TownBuilder
             H("TEST") + "\n" +
             $"{K("F1 / F2 / F3")}  30 / 144 / free fps{col}{K("F4")}  trip reset\n" +
             $"{K("1-9")}  teleport{col}{K("F5-F7")}  parking poses\n" +
-            $"{K("F8")}  time +3 h{col}{K("F9")}  graphics high / low\n" +
+            $"{K("F8")}  time +3 h{col}{K("F9")}  graphics auto / L / M / H\n" +
             $"{K("F10")}  hide this card";
     }
 

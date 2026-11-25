@@ -47,7 +47,7 @@ public static class MinimapBuilder
         (-80f, -20f, Maneuver.Park, "Drive past the coned bay, then reverse in"),
     };
 
-    public static void Build(RectTransform hud, CarState car, GraphicsToggle graphics, int minimapLayer, int hiddenFromMap)
+    public static void Build(RectTransform hud, CarState car, GraphicsQuality graphics, int minimapLayer, int hiddenFromMap)
     {
         MakeSprites();
         Sprite arrow = AssetDatabase.LoadAssetAtPath<Sprite>(ArrowPath);

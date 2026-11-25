@@ -25,7 +25,7 @@ public class SessionInput : MonoBehaviour
     public event Action<int> ParkingPoseRequested;
     /// <summary>F8: jump the time of day forward (day/night testing).</summary>
     public event Action TimeSkipPressed;
-    /// <summary>F9: switch between high and low graphics (bloom, shadows, civilians' animation).</summary>
+    /// <summary>F9: cycle the graphics: auto, low, medium, high.</summary>
     public event Action GraphicsTogglePressed;
     /// <summary>V: drive the next vehicle (car, truck, motorcycle).</summary>
     public event Action VehiclePressed;
