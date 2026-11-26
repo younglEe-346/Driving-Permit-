@@ -1,7 +1,7 @@
 using DrivingPermit.Rules;
 using UnityEngine;
 
-/// <summary>Connects PedestrianRule to the zebra crossings.</summary>
+/// <summary>Connects PedestrianRule to the zebra crossings: where the car is and who walks where.</summary>
 public class PedestrianChecker : MonoBehaviour
 {
     [SerializeField] ExamRunner runner;
@@ -22,6 +22,23 @@ public class PedestrianChecker : MonoBehaviour
 
     void OnEntered(RoadMarker marker)
     {
-        if (marker is ZebraCrossing crossing) rule.CrossingEntered(crossing.IsOccupied, runner.Snapshot());
+        if (!(marker is ZebraCrossing crossing)) return;
+        rule.CrossingEntered(crossing.Across(sensor.transform.position), HalfWidth(crossing), crossing.Walkers(), runner.Snapshot());
+    }
+
+    /// <summary>Half the driven vehicle's width across the crossing, from its solid colliders.</summary>
+    float HalfWidth(ZebraCrossing crossing)
+    {
+        bool any = false;
+        var bounds = new Bounds();
+        foreach (Collider c in sensor.GetComponentsInChildren<Collider>())
+        {
+            if (!c.enabled || c.isTrigger || c is WheelCollider) continue;
+            if (!any) { bounds = c.bounds; any = true; }
+            else bounds.Encapsulate(c.bounds);
+        }
+        if (!any) return 0.9f;
+        Vector3 r = crossing.transform.right;
+        return Mathf.Abs(r.x) * bounds.extents.x + Mathf.Abs(r.z) * bounds.extents.z;
     }
 }

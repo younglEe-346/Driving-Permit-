@@ -3,24 +3,24 @@ using UnityEngine.AI;
 
 /// <summary>
 /// A town civilian. Wanders the pavements on the NavMesh and now and then crosses the road at a
-/// zebra crossing. Waits at the kerb while the car is close and moving, like a real pedestrian.
+/// zebra crossing. Waits at the kerb until stepping out is safe (<see cref="ZebraCrossing.MayStepOut"/>),
+/// and does not cross straight back over the crossing it has just used.
 /// Cheap: it only "thinks" 4 times a second; the NavMeshAgent does the walking.
 /// Needs a kinematic Rigidbody and a collider so the car can hit it and the crossing can see it.
 /// </summary>
 [RequireComponent(typeof(NavMeshAgent))]
 [RequireComponent(typeof(Rigidbody))]
-public class Civilian : MonoBehaviour
+public class Civilian : MonoBehaviour, IZebraWalker
 {
     [SerializeField] float wanderRadius = 35f;
     [SerializeField] float minPause = 0.5f;
     [SerializeField] float maxPause = 5f;
-    [Range(0f, 1f)] [SerializeField] float crossingChance = 0.3f;
+    [Range(0f, 1f)] [SerializeField] float crossingChance = 0.2f;
+    [Tooltip("After using a crossing, do not pick the same one again for this long (s).")]
+    [SerializeField] float sameCrossingCooldown = 90f;
     [Tooltip("Look for a crossing this close when deciding to cross the road.")]
     [SerializeField] float crossingSearchRadius = 70f;
     [SerializeField] float thinkInterval = 0.25f;
-    [Tooltip("Wait at the kerb while the car is within this distance and moving.")]
-    [SerializeField] float carSafeDistance = 22f;
-    [SerializeField] float carMovingKmh = 3f;
 
     NavMeshAgent agent;
     CarState car;
@@ -28,9 +28,13 @@ public class Civilian : MonoBehaviour
     ZebraCrossing onCrossing;
     float thinkLeft;
     float pauseLeft;
+    ZebraCrossing lastCrossing;
+    float lastCrossingTime = -1000f;
 
     public bool IsWaitingAtKerb { get; private set; }
     public bool IsOnCrossing => onCrossing != null;
+    public Vector3 Position => transform.position;
+    public Vector3 Velocity => agent != null ? agent.velocity : Vector3.zero;
 
     void Awake()
     {
@@ -70,19 +74,16 @@ public class Civilian : MonoBehaviour
         PickDestination();
     }
 
-    /// <summary>Stop before stepping onto a crossing while the car is coming; go when it is safe.</summary>
+    /// <summary>Stop at the kerb before stepping onto a crossing until it is safe and polite to go.</summary>
     void HoldAtKerb()
     {
         bool wait = false;
-        if (onCrossing == null && car != null && agent.hasPath)
+        if (onCrossing == null && agent.hasPath)
         {
             foreach (ZebraCrossing z in ZebraCrossing.All)
             {
                 if (!z.Contains(agent.steeringTarget, 0.5f) || !z.Contains(transform.position, 2.5f)) continue;
-                bool carOnIt = z.Contains(car.Position, 2.5f);
-                bool carComing = car.SpeedKmh > carMovingKmh &&
-                                 Vector3.Distance(car.Position, z.Center) < carSafeDistance;
-                wait = carOnIt || carComing;
+                wait = !z.MayStepOut(car);
                 break;
             }
         }
@@ -119,6 +120,7 @@ public class Civilian : MonoBehaviour
         float best = crossingSearchRadius;
         foreach (ZebraCrossing z in ZebraCrossing.All)
         {
+            if (z == lastCrossing && Time.time - lastCrossingTime < sameCrossingCooldown) continue;   // no back and forth
             float d = Vector3.Distance(transform.position, z.Center);
             if (d < best) { best = d; nearest = z; }
         }
@@ -130,7 +132,9 @@ public class Civilian : MonoBehaviour
         if (onCrossing == null && other.TryGetComponent(out ZebraCrossing z))
         {
             onCrossing = z;
-            z.SetWalking(true);
+            lastCrossing = z;
+            lastCrossingTime = Time.time;
+            z.SetWalking(this, true);
         }
     }
 
@@ -138,14 +142,14 @@ public class Civilian : MonoBehaviour
     {
         if (onCrossing != null && other.TryGetComponent(out ZebraCrossing z) && z == onCrossing)
         {
-            z.SetWalking(false);
+            z.SetWalking(this, false);
             onCrossing = null;
         }
     }
 
     void OnDisable()
     {
-        if (onCrossing != null) onCrossing.SetWalking(false);
+        if (onCrossing != null) onCrossing.SetWalking(this, false);
         onCrossing = null;
     }
 

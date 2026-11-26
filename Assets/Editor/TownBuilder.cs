@@ -118,6 +118,7 @@ public static partial class TownBuilder
         Require(actions, ActionsPath);
 
         CarRig car = SetupCar(actions);
+        Set(town.GetComponentInChildren<Pedestrian>(true), "car", car.State);   // the zebra pedestrian waits for it
         SetupCamera(car);
         ExamRig exam = SetupExam(car, bay, actions, out SessionInput session);
         SetupVehicles(car, session);

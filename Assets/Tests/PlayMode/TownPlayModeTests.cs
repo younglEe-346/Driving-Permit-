@@ -600,12 +600,64 @@ namespace DrivingPermit.Tests
             Time.timeScale = 5f;
             yield return Place(new Vector3(2f, 0.7f, -72f), 0f);
             ZebraCrossing crossing = ZebraCrossing.All.OrderBy(z => Vector3.Distance(z.Center, car.Position)).First(); // Avenue crossing ahead
+            var ped = Object.FindFirstObjectByType<Pedestrian>();
             float guard = 0f;
-            while (!crossing.IsOccupied && guard < 40f) { guard += Time.fixedDeltaTime; yield return new WaitForFixedUpdate(); }
+            // drive off as the pedestrian is about to reach the car's lane (x = 2 m)
+            while (!(ped.IsWalking && ped.Position.x > -1f) && guard < 40f) { guard += Time.fixedDeltaTime; yield return new WaitForFixedUpdate(); }
             Assert.IsTrue(crossing.IsOccupied);
             yield return Drive(20f, 2.5f);
             Assert.GreaterOrEqual(Count(PedestrianRule.RuleName), 1);
             Assert.AreEqual(Severity.Serious, First(PedestrianRule.RuleName).Severity);
+        }
+
+        [UnityTest]
+        public IEnumerator Driving_on_once_the_pedestrian_has_crossed_your_lane_is_not_a_fault()
+        {
+            Time.timeScale = 5f;
+            yield return Place(new Vector3(2f, 0.7f, -72f), 0f);              // Avenue northbound, waiting before the zebra
+            var ped = Object.FindFirstObjectByType<Pedestrian>();
+            float guard = 0f;
+            while (!(ped.IsWalking && ped.Position.x > 4.9f) && guard < 40f) { guard += Time.fixedDeltaTime; yield return new WaitForFixedUpdate(); }
+            Assert.IsTrue(ped.IsWalking, "still on the crossing, walking away from the car's lane");
+            yield return Drive(20f, 2.5f);
+            Assert.AreEqual(0, Count(PedestrianRule.RuleName), "the pedestrian had already crossed the car's lane");
+        }
+
+        [UnityTest]
+        public IEnumerator Zebra_pedestrian_waits_for_cars_that_cannot_stop_and_lets_a_waiting_car_go()
+        {
+            Time.timeScale = 5f;
+            ZebraCrossing crossing = ZebraCrossing.All.OrderBy(z => Vector3.Distance(z.Center, new Vector3(0f, 0f, -60f))).First();
+            var ped = Object.FindFirstObjectByType<Pedestrian>();
+
+            // 50 km/h, 30 m before the crossing: it could not stop, so nobody steps out
+            yield return Place(new Vector3(2f, 0.7f, -94f), 0f);
+            for (int i = 0; i < 5; i++) { Hold(50f); yield return new WaitForFixedUpdate(); }
+            Assert.IsFalse(crossing.MayStepOut(car), "never step out in front of a car that cannot stop");
+
+            // stopped at the line: the driver is giving way, so the pedestrian crosses
+            yield return Place(new Vector3(2f, 0.7f, -70f), 0f);
+            Assert.IsTrue(crossing.MayStepOut(car));
+            float guard = 0f;
+            while (!ped.IsWalking && guard < 40f) { guard += Time.fixedDeltaTime; yield return new WaitForFixedUpdate(); }
+            Assert.IsTrue(ped.IsWalking, "crosses in front of the waiting car");
+            while (ped.IsWalking && guard < 60f) { guard += Time.fixedDeltaTime; yield return new WaitForFixedUpdate(); }
+            Assert.IsFalse(ped.IsWalking, "finished crossing");
+            Assert.IsFalse(crossing.IsOccupied);
+
+            // now it is the car's turn: nobody steps out, and the pedestrian stays on the far pavement
+            Assert.IsTrue(crossing.CarHasTurn, "the car waited: it gets its turn");
+            Assert.IsFalse(crossing.MayStepOut(car));
+            Vector3 across = ped.Position;
+            for (float t = 0f; t < 6f; t += Time.fixedDeltaTime)
+            {
+                Assert.IsFalse(ped.IsWalking, $"no crossing back at {t:0.0} s");
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.Less(Vector3.Distance(across, ped.Position), 0.1f);
+            yield return Drive(20f, 2.5f);
+            Assert.AreEqual(0, Count(PedestrianRule.RuleName), "drove on during its turn: no fault");
+            Debug.Log($"[Test] zebra: pedestrian crossed in front of the waiting car, then waited on the far side ({ped.Position.x:0.0}, {ped.Position.z:0.0})");
         }
 
         /// <summary>

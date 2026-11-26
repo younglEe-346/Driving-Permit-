@@ -1147,11 +1147,10 @@ MonoBehaviour:
   wanderRadius: 35
   minPause: 0.5
   maxPause: 5
-  crossingChance: 0.3
+  crossingChance: 0.2
+  sameCrossingCooldown: 90
   crossingSearchRadius: 70
   thinkInterval: 0.25
-  carSafeDistance: 22
-  carMovingKmh: 3
 --- !u!114 &7355910427642054535
 MonoBehaviour:
   m_ObjectHideFlags: 0
