@@ -91,12 +91,53 @@ public class AutoplayTour : MonoBehaviour
             menu.ShowMain(false);
             yield return Real(0.6f);
             yield return Shot("09_menu");
-            menu.CloseMenu();
+            // the real launch path: click "Free drive", the scene reloads, the game must be playable
+            yield return Click("Free drive");
+            yield return Real(3f);
+            yield return Report("after Free drive");
+            yield return Shot("10_free_drive_started");
+            menu = FindFirstObjectByType<GameMenu>();
+            if (menu != null)
+            {
+                menu.ShowMain(false);
+                yield return Real(0.3f);
+                yield return Click("Missions");
+                yield return Real(0.3f);
+                yield return Shot("11_missions_page");
+                yield return Click("3. Bike courier");
+                yield return Real(3f);
+                yield return Report("after Bike courier");
+                yield return Shot("12_mission_started");
+            }
         }
 
         File.WriteAllText(Path.Combine(outDir, "autoplay.txt"), log.ToString());
         Note("autoplay: done");
         Application.Quit(0);
+    }
+
+    IEnumerator Click(string label)
+    {
+        yield return null;
+        foreach (UnityEngine.UI.Button b in FindObjectsByType<UnityEngine.UI.Button>(FindObjectsSortMode.None))
+        {
+            if (!b.isActiveAndEnabled) continue;
+            var text = b.GetComponentInChildren<TMPro.TextMeshProUGUI>();
+            if (text == null || !text.text.StartsWith(label, System.StringComparison.OrdinalIgnoreCase)) continue;
+            Note("click " + label);
+            b.onClick.Invoke();
+            yield break;
+        }
+        Note("no button " + label);
+    }
+
+    IEnumerator Report(string when)
+    {
+        yield return null;
+        var director = ModeDirector.Instance;
+        var car = FindFirstObjectByType<VehicleSwitcher>();
+        Note($"{when}: mode {(director != null ? director.Mode.ToString() : "?")}, vehicle {(car != null ? car.VehicleName : "?")}, " +
+             $"timeScale {Time.timeScale}, input blocked {SessionInput.Blocked}, menu open {GameMenu.AnyOpen}");
     }
 
     static void Drive(float throttle, float brake, float steer)

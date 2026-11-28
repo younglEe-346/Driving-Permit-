@@ -15,7 +15,6 @@ public static class PlayerBuild
     [MenuItem("Driving Permit/Build Windows game")]
     public static void BuildWindows()
     {
-        PlayerSettings.productName = "Driving Permit";
         PlayerSettings.runInBackground = true;                       // keeps running when the window loses focus
         PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
         PlayerSettings.resizableWindow = true;

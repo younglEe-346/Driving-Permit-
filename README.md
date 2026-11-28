@@ -214,7 +214,7 @@ screenshot at each step, writes the frame rates to `autoplay.txt` and quits (`Ga
 - Civilians cross only at zebras, not at the traffic lights.
 - AI cars cross a junction one at a time, and they wait behind a parked player instead of overtaking
   (only the ambulance goes round you).
-- Not made: replay, manual gears with a clutch, wipers, dents on the car body.
+- Not made: car damage (dents, smoke, power loss), replay, manual gears with a clutch, wipers.
 - The motorcycle cannot fall over (the stabiliser holds it up), and the exam rules and parking bay
   are the car's: the truck does not fit the parking bay.
 - Civilians use NavMesh obstacle avoidance at low quality: in a crowd two can briefly overlap.
