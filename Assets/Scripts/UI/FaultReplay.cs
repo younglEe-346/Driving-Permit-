@@ -57,6 +57,11 @@ public class FaultReplay : MonoBehaviour
     void ShowTip(ExamReport report)
     {
         if (map == null || map.Image == null || report.Faults.Count == 0 || poses.Count < 2) return;
+        // the HUD canvas was made for display only: the dots need a raycaster and a free cursor
+        Canvas canvas = map.Image.canvas != null ? map.Image.canvas.rootCanvas : null;
+        if (canvas != null && canvas.GetComponent<GraphicRaycaster>() == null) canvas.gameObject.AddComponent<GraphicRaycaster>();
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
         var go = new GameObject("Replay tip", typeof(RectTransform));
         var r = (RectTransform)go.transform;
         r.SetParent(map.Image.transform, false);
@@ -157,7 +162,7 @@ public class FaultReplay : MonoBehaviour
         caption.text = $"<b>{GameSession.T("Replay", "Revoir")} {playingNumber}</b>  " +
                        (serious ? "<color=#FF5454>SERIOUS</color>" : "<color=#FFC832>minor</color>") +
                        $"  {playing.Rule}   {when}   {p.kmh:0} km/h\n<size=70%><color=#B3C2D1>" +
-                       GameSession.T("click the picture or the dot again for the map", "cliquez l'image ou le point pour revenir au plan") + "</color></size>";
+                       GameSession.T("click the picture to go back to the map", "cliquez l'image pour revenir au plan") + "</color></size>";
     }
 
     Pose Sample(float t)

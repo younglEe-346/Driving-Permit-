@@ -2887,6 +2887,12 @@ namespace DrivingPermit.Tests
             for (int i = 0; i < 3; i++) yield return null;
             Assert.Greater(replay.Samples, 40, "the path was recorded");
             Assert.AreEqual(1, map.MarkerCount);
+            // a real click reaches the dot: raycast the UI at the dot's place on screen
+            var dot = map.GetComponentsInChildren<RectTransform>(true).First(r => r.name == "Fault 1");
+            Vector2 screen = RectTransformUtility.WorldToScreenPoint(null, dot.TransformPoint(dot.rect.center));
+            var hits = new List<UnityEngine.EventSystems.RaycastResult>();
+            UnityEngine.EventSystems.EventSystem.current.RaycastAll(new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current) { position = screen }, hits);
+            Assert.IsTrue(hits.Count > 0 && hits[0].gameObject.transform.IsChildOf(dot), $"the mouse hits the dot (top hit: {(hits.Count > 0 ? hits[0].gameObject.name : "none")})");
             map.ClickMarker(0);
             Assert.IsTrue(replay.Playing, "click: the replay plays");
             float t0 = Time.realtimeSinceStartup;
