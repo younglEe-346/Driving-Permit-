@@ -10,6 +10,9 @@ public class EmergencyVehicle : MonoBehaviour
     [SerializeField] Renderer[] rightLamps;
     [SerializeField] Material lampOn;
     [SerializeField] Material lampOff;
+    [Tooltip("Optional other colour for the right lamps (police: red). Empty = same as the left.")]
+    [SerializeField] Material rightOn;
+    [SerializeField] Material rightOff;
     [SerializeField] Light flash;
     [SerializeField] float flashesPerSecond = 2.5f;
 
@@ -50,15 +53,19 @@ public class EmergencyVehicle : MonoBehaviour
         int s = (int)t % 2;
         if (s == state) return;
         state = s;
-        Set(leftLamps, s == 0);
-        Set(rightLamps, s == 1);
-        if (flash != null) flash.intensity = s == 0 ? 6f : 3f;
+        Set(leftLamps, s == 0, lampOn, lampOff);
+        Set(rightLamps, s == 1, rightOn != null ? rightOn : lampOn, rightOff != null ? rightOff : lampOff);
+        if (flash != null)
+        {
+            flash.intensity = s == 0 ? 6f : 3f;
+            if (rightOn != null) flash.color = s == 0 ? new Color(0.3f, 0.45f, 1f) : new Color(1f, 0.25f, 0.2f);
+        }
     }
 
-    void Set(Renderer[] lamps, bool on)
+    static void Set(Renderer[] lamps, bool on, Material onMat, Material offMat)
     {
         if (lamps == null) return;
-        foreach (Renderer r in lamps) if (r != null) r.sharedMaterial = on ? lampOn : lampOff;
+        foreach (Renderer r in lamps) if (r != null) r.sharedMaterial = on ? onMat : offMat;
     }
 
     // Two tones (about 435 and 580 Hz), half a second each, with a soft edge between them.

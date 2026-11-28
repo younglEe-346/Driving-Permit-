@@ -263,7 +263,7 @@ public static partial class TownBuilder
             mi.animationType = ModelImporterAnimationType.None;
             mi.materialImportMode = ModelImporterMaterialImportMode.None;
             mi.meshCompression = ModelImporterMeshCompression.Off;
-            mi.isReadable = false;
+            mi.isReadable = true;                 // round 4: crash dents
             mi.optimizeMeshPolygons = true;
             mi.optimizeMeshVertices = true;
             mi.importNormals = ModelImporterNormals.Import;       // flat shading from Blender

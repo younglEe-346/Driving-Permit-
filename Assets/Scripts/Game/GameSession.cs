@@ -64,6 +64,21 @@ public static class GameSession
         set { PlayerPrefs.SetInt("dp.rain", value ? 1 : 0); Changed(); }
     }
 
+    /// <summary>Manual gearbox with a clutch (car and truck). Off in automated tests unless forced.</summary>
+    public static bool ManualGears
+    {
+        get => (ForceManualInTests || (!Application.isBatchMode && !Autoplay)) && PlayerPrefs.GetInt("dp.manual", 0) == 1 || ForceManualInTests;
+        set { PlayerPrefs.SetInt("dp.manual", value ? 1 : 0); Changed(); }
+    }
+    public static bool ForceManualInTests;
+
+    /// <summary>Surprise road events: flat tyres, a child running out, the police (on by default).</summary>
+    public static bool RoadEvents
+    {
+        get => PlayerPrefs.GetInt("dp.events", 1) == 1;
+        set { PlayerPrefs.SetInt("dp.events", value ? 1 : 0); Changed(); }
+    }
+
     public static bool Voice
     {
         get => PlayerPrefs.GetInt("dp.voice", 1) == 1;

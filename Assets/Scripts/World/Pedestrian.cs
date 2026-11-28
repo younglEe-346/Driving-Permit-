@@ -38,8 +38,12 @@ public class Pedestrian : MonoBehaviour, IZebraWalker
     public Vector3 Position => body != null ? body.position : transform.position;
     public Vector3 Velocity => walking ? (target - Position).normalized * walkSpeed : Vector3.zero;
 
+    [Tooltip("Round 4 walker at another crossing: off in automated tests unless they ask (ExtraChecks).")]
+    [SerializeField] bool extra;
+
     void Awake()
     {
+        if (extra && !ExtraChecks.On) { gameObject.SetActive(false); return; }
         body = GetComponent<Rigidbody>();
         body.isKinematic = true;
         bool ok = Guard.Assigned(this, crossing, nameof(crossing))

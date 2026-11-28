@@ -217,4 +217,55 @@ public static partial class TrafficBuilder
             so.FindProperty("emergency").boolValue = true;
         }, AmbulancePath);
     }
+
+    public const string PolicePath = Folder + "/PoliceCar.prefab";
+
+    /// <summary>Round 4: a police car (white with a blue stripe, blue and red light bar), sent by PoliceDispatcher.</summary>
+    public static AICar MakePolicePrefab(int zonesLayer, int wheelsLayer, int minimapLayer)
+    {
+        EnsureFolder(Folder);
+        int obstacleMask = ~((1 << zonesLayer) | (1 << wheelsLayer) | (1 << 5) | (1 << minimapLayer));
+        const float L = 4.6f, W = 1.85f, H = 1.35f, WB = 2.7f, R = 0.34f;
+        Material paint = SimpleMat("PoliceWhite", new Color(0.93f, 0.94f, 0.95f), 0.6f);
+        Material stripe = SimpleMat("PoliceBlue", new Color(0.05f, 0.2f, 0.6f), 0.55f);
+        Material glass = SimpleMat("AmbulanceGlass", new Color(0.08f, 0.1f, 0.13f), 0.9f);
+        Material blueOn = SimpleMat("BlueLampOn", new Color(0.3f, 0.5f, 1f), 0.8f, new Color(0.4f, 1.2f, 6f));
+        Material blueOff = SimpleMat("BlueLampOff", new Color(0.12f, 0.18f, 0.35f), 0.8f);
+        Material redOn = SimpleMat("RedLampOn", new Color(1f, 0.25f, 0.2f), 0.8f, new Color(6f, 0.6f, 0.4f));
+        Material redOff = SimpleMat("RedLampOff", new Color(0.35f, 0.1f, 0.1f), 0.8f);
+        Body b = BoxVehicle("Police car", L, W, H, WB, R, paint, glass, 0.45f, 0.95f);
+        float cl = R * 0.9f;
+        Part(PrimitiveType.Cube, "Stripe", b.Model, new Vector3(0f, cl + H * 0.42f, 0f), new Vector3(W + 0.02f, 0.2f, L - 0.1f), stripe);
+        Part(PrimitiveType.Cube, "Bonnet", b.Model, new Vector3(0f, cl + H + 0.005f, L * 0.5f - 0.55f), new Vector3(W - 0.1f, 0.02f, 1f), stripe);
+        Material dark = SimpleMat("TrimDark", new Color(0.08f, 0.08f, 0.09f), 0.3f);
+        float barZ = -0.2f;
+        Part(PrimitiveType.Cube, "Light bar", b.Model, new Vector3(0f, cl + H + 0.05f, barZ), new Vector3(1.3f, 0.1f, 0.28f), dark);
+        var left = Part(PrimitiveType.Cube, "Blue", b.Model, new Vector3(-0.38f, cl + H + 0.14f, barZ), new Vector3(0.5f, 0.12f, 0.24f), blueOff).GetComponent<Renderer>();
+        var right = Part(PrimitiveType.Cube, "Red", b.Model, new Vector3(0.38f, cl + H + 0.14f, barZ), new Vector3(0.5f, 0.12f, 0.24f), redOff).GetComponent<Renderer>();
+        var lightGo = new GameObject("Flash");
+        lightGo.transform.SetParent(b.Model, false);
+        lightGo.transform.localPosition = new Vector3(0f, cl + H + 0.5f, barZ);
+        var flash = lightGo.AddComponent<Light>();
+        flash.type = LightType.Point;
+        flash.color = new Color(0.4f, 0.45f, 1f);
+        flash.range = 11f;
+        flash.intensity = 4f;
+        flash.shadows = LightShadows.None;
+        var ev = b.Root.AddComponent<EmergencyVehicle>();
+        var eso = new SerializedObject(ev);
+        SetObjects(eso, "leftLamps", left);
+        SetObjects(eso, "rightLamps", right);
+        eso.FindProperty("lampOn").objectReferenceValue = blueOn;
+        eso.FindProperty("lampOff").objectReferenceValue = blueOff;
+        eso.FindProperty("rightOn").objectReferenceValue = redOn;
+        eso.FindProperty("rightOff").objectReferenceValue = redOff;
+        eso.FindProperty("flash").objectReferenceValue = flash;
+        eso.ApplyModifiedPropertiesWithoutUndo();
+        return Finish(b, L, W, H, WB, R, zonesLayer, obstacleMask, so =>
+        {
+            so.FindProperty("speedFactor").vector2Value = new Vector2(1.3f, 1.35f);
+            so.FindProperty("maxAccel").floatValue = 3.2f;
+            so.FindProperty("emergency").boolValue = true;
+        }, PolicePath);
+    }
 }

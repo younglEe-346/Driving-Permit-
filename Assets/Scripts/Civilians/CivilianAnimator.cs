@@ -22,6 +22,10 @@ public class CivilianAnimator : MonoBehaviour
     [SerializeField] Pedestrian pedestrian;
     [Tooltip("The speed (m/s) the Walk clip covers at this person's size: stride length / clip duration.")]
     [SerializeField] float walkClipSpeed = 1.4f;
+    [Tooltip("Speed set from a script (ExternalSpeed) instead of an agent or the zebra pedestrian.")]
+    [SerializeField] bool external;
+    /// <summary>With 'external' on: the speed to animate, m/s.</summary>
+    public float ExternalSpeed;
     [Tooltip("Slowest playback, so idle breathing keeps moving when standing still.")]
     [SerializeField] float minRate = 0.35f;
     [Tooltip("Smoothing of the speed fed to the Animator (1/s).")]
@@ -36,7 +40,7 @@ public class CivilianAnimator : MonoBehaviour
     void Awake()
     {
         animator = GetComponent<Animator>();
-        if (agent == null && pedestrian == null)
+        if (agent == null && pedestrian == null && !external)
         {
             Debug.LogError($"[CivilianAnimator] on '{name}': assign 'agent' or 'pedestrian' in the Inspector.", this);
             enabled = false;
@@ -50,7 +54,7 @@ public class CivilianAnimator : MonoBehaviour
 
     void Update()
     {
-        float target = agent != null ? agent.velocity.magnitude : pedestrian.Speed;
+        float target = external ? ExternalSpeed : agent != null ? agent.velocity.magnitude : pedestrian.Speed;
         speed = Mathf.Lerp(speed, target, 1f - Mathf.Exp(-response * Time.deltaTime));
         animator.SetFloat(SpeedId, speed);
         animator.SetFloat(RateId, Mathf.Max(minRate, speed / walkClipSpeed));

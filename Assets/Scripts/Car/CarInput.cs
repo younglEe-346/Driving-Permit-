@@ -18,6 +18,8 @@ public class CarInput : MonoBehaviour
 
     /// <summary>1 normally; 0 with an empty fuel tank (FuelSystem, free drive).</summary>
     public static float ThrottleScale = 1f;
+    /// <summary>1 normally; less with a damaged engine (CarDamage).</summary>
+    public static float DamageScale = 1f;
 
     /// <summary>The -autoplay self-test drives through these instead of the keys.</summary>
     public static bool Scripted;
@@ -26,7 +28,7 @@ public class CarInput : MonoBehaviour
     /// <summary>Extra pedal input from a calibrated wheel (PedalSetup), 0..1 each; -1 = none.</summary>
     public static float PedalThrottle = -1f, PedalBrake = -1f, PedalClutch = -1f;
 
-    public float Throttle => (Scripted ? ScriptThrottle : Mathf.Max(throttle.ReadValue<float>(), PedalThrottle)) * ThrottleScale;   // 0..1
+    public float Throttle => (Scripted ? ScriptThrottle : Mathf.Max(throttle.ReadValue<float>(), PedalThrottle)) * ThrottleScale * DamageScale;   // 0..1
     public float Brake => Scripted ? ScriptBrake : Mathf.Max(brake.ReadValue<float>(), PedalBrake);    // 0..1 (brake, then reverse when stopped)
     /// <summary>Clutch pedal, 0 = up, 1 = fully down (keyboard: Left Shift).</summary>
     public float Clutch => Scripted ? ScriptClutch : Mathf.Max(clutch != null ? clutch.ReadValue<float>() : 0f, PedalClutch);

@@ -22,7 +22,7 @@ public class AmbulanceDispatcher : MonoBehaviour
     readonly EmergencyRule rule = new EmergencyRule();
     AICar current;
     float nextAt, age;
-    bool warned;
+    bool warned, wasClose;
     readonly System.Random random = new System.Random(5);
 
     /// <summary>Tests: allow the ambulance in batch mode.</summary>
@@ -60,7 +60,11 @@ public class AmbulanceDispatcher : MonoBehaviour
         }
         age += Time.deltaTime;
         float far = Flat(current.transform.position - player.Position);
-        if (age > lifeSeconds || (age > 15f && far > 170f)) { Destroy(current.gameObject); current = null; CloseBehind = false; }
+        if (age > lifeSeconds || (age > 15f && far > 170f))
+        {
+            if (wasClose && !rule.Given) Records.AddCount("ambulance");
+            Destroy(current.gameObject); current = null; CloseBehind = false;
+        }
     }
 
     void FixedUpdate()
@@ -71,6 +75,7 @@ public class AmbulanceDispatcher : MonoBehaviour
         float along = Vector3.Dot(rel, fwd);
         float side = Vector3.Dot(rel, Vector3.Cross(Vector3.up, fwd));
         CloseBehind = along < -2f && along > -32f && Mathf.Abs(side) < 3.2f && Vector3.Dot(current.transform.forward, fwd) > 0.7f;
+        wasClose |= CloseBehind;
         if (CloseBehind && !warned) { warned = true; if (voice != null) voice.Say("ambulance"); }
         rule.Track(CloseBehind, player.SpeedKmh, Time.fixedDeltaTime, runner.Snapshot());
     }
@@ -79,10 +84,25 @@ public class AmbulanceDispatcher : MonoBehaviour
     public bool SpawnNow()
     {
         if (current != null) Destroy(current.gameObject);
+        if (!FindLaneBehind(network, player, spawnBehind, out int bestLane, out float bestS)) return false;
+        current = Instantiate(prefab, transform);
+        current.name = "Ambulance";
+        current.Init(network, bestLane, bestS, random.Next(), startSpeed: 10f);
+        age = 0f;
+        warned = false;
+        wasClose = false;
+        rule.NewVehicle();
+        return true;
+    }
+
+    /// <summary>A lane point behind the player, same direction, about <paramref name="spawnBehind"/> m back (police too).</summary>
+    public static bool FindLaneBehind(TrafficNetwork network, CarState player, float spawnBehind, out int bestLane, out float bestS)
+    {
         Vector3 fwd = player.Forward;
         Vector3 side = Vector3.Cross(Vector3.up, fwd);
-        int bestLane = -1;
-        float bestS = 0f, bestCost = float.PositiveInfinity;
+        bestLane = -1;
+        bestS = 0f;
+        float bestCost = float.PositiveInfinity;
         for (int lane = 0; lane < network.LaneCount; lane++)
         {
             if (network.Info(lane).junction >= 0) continue;
@@ -99,14 +119,7 @@ public class AmbulanceDispatcher : MonoBehaviour
                 if (cost < bestCost) { bestCost = cost; bestLane = lane; bestS = s; }
             }
         }
-        if (bestLane < 0) return false;
-        current = Instantiate(prefab, transform);
-        current.name = "Ambulance";
-        current.Init(network, bestLane, bestS, random.Next(), startSpeed: 10f);
-        age = 0f;
-        warned = false;
-        rule.NewVehicle();
-        return true;
+        return bestLane >= 0;
     }
 
     static float Flat(Vector3 v) => new Vector2(v.x, v.z).magnitude;

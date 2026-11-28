@@ -133,6 +133,7 @@ public class CarAudio : MonoBehaviour
         float dt = Time.unscaledDeltaTime;
 
         float targetRpm = engine.Rpm(car.SpeedKmh, controller.EngineLoad);
+        if (controller is CarController cc && cc.Gearbox != null) targetRpm = cc.Gearbox.Running ? cc.Gearbox.Rpm : 0f;   // manual: the real engine speed
         rpm = Mathf.Lerp(rpm, targetRpm, 1f - Mathf.Exp(-rpmResponse * dt));
         load = Mathf.Lerp(load, controller.EngineLoad, 1f - Mathf.Exp(-loadResponse * dt));
 
@@ -143,7 +144,8 @@ public class CarAudio : MonoBehaviour
         // Louder as the rpm rises; the load clip fades in while the throttle is pressed.
         float rev = Mathf.InverseLerp(idleRpm, shiftUpRpm, rpm);
         float body = Mathf.Lerp(0.8f, 1.15f, rev);
-        float mute = paused ? 0f : 1f;
+        bool stalled = controller is CarController c2 && c2.Gearbox != null && !c2.Gearbox.Running;
+        float mute = paused || stalled ? 0f : 1f;
         float idleGain = idleVolume * body * (1f - 0.7f * load) * mute;
         float loadGain = loadVolume * body * Mathf.Lerp(0.15f, 1f, load) * mute;
 

@@ -20,6 +20,8 @@ namespace DrivingPermit.Rules
         bool given;
 
         public float SecondsInTheWay => inTheWay;
+        /// <summary>The fault for this ambulance was given.</summary>
+        public bool Given => given;
 
         /// <summary>A new ambulance: a new chance.</summary>
         public void NewVehicle()

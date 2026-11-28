@@ -31,6 +31,7 @@ public class ModeDirector : MonoBehaviour
     public float MissionSeconds { get; private set; }
 
     float startTime, km, shownAt = -1f;
+    TestGround testGround;
     bool scored;
 
     void Awake()
@@ -51,12 +52,14 @@ public class ModeDirector : MonoBehaviour
     {
         if (runner != null) runner.Finished += OnFinished;
         if (parking != null) parking.Judged += OnParked;
+        TestGround.ParallelJudged += OnParallel;
     }
 
     void OnDisable()
     {
         if (runner != null) runner.Finished -= OnFinished;
         if (parking != null) parking.Judged -= OnParked;
+        TestGround.ParallelJudged -= OnParallel;
     }
 
     void Start()
@@ -103,6 +106,19 @@ public class ModeDirector : MonoBehaviour
         if (Mode == GameSession.Mode.Exam || runner.IsFinished) return;
         float t = Time.time - startTime;
 
+        if (Mode == GameSession.Mode.Mission && Mission.Goal == Missions.Goal.Hill && !MissionDone)
+        {
+            if (testGround == null) testGround = FindFirstObjectByType<TestGround>();
+            Vector3 d = Mission.Target - car.transform.position;
+            d.y = 0f;
+            if (testGround != null && testGround.StoppedAtLine && !testGround.Hill.Tracking && d.magnitude < Mission.Radius)
+            {
+                MissionDone = true;
+                MissionSeconds = t;
+                runner.Finish();
+                return;
+            }
+        }
         if (Mode == GameSession.Mode.Mission && Mission.Goal == Missions.Goal.Reach && !MissionDone)
         {
             Vector3 d = Mission.Target - car.transform.position;
@@ -133,7 +149,7 @@ public class ModeDirector : MonoBehaviour
             return $"<color=#B3C2D1>{GameSession.T("FREE DRIVE", "CONDUITE LIBRE")}</color>  <b>{ReportFormatter.Clock(t)}</b>{faults}{f}";
         }
         string dist = "";
-        if (Mission.Goal == Missions.Goal.Reach)
+        if (Mission.Goal == Missions.Goal.Reach || Mission.Goal == Missions.Goal.Hill)
         {
             Vector3 d = Mission.Target - car.transform.position;
             d.y = 0f;
@@ -149,6 +165,14 @@ public class ModeDirector : MonoBehaviour
         if (Mode != GameSession.Mode.Mission || Mission == null || Mission.Goal != Missions.Goal.Park || MissionDone) return;
         MissionDone = r.Passed;
         MissionSeconds = Time.time - startTime;
+    }
+
+    void OnParallel(ParkingResult r)
+    {
+        if (Mode != GameSession.Mode.Mission || Mission == null || Mission.Goal != Missions.Goal.Parallel || MissionDone || runner.IsFinished) return;
+        MissionDone = r.Passed;
+        MissionSeconds = Time.time - startTime;
+        runner.Finish();
     }
 
     public int Stars(ExamReport report)
@@ -172,6 +196,15 @@ public class ModeDirector : MonoBehaviour
         if (Mode == GameSession.Mode.Exam) Records.ExamDone(report, Stars(report));
         else if (Mode == GameSession.Mode.Mission) Records.MissionDone(GameSession.MissionIndex, Stars(report), MissionSeconds, report);
         else PlayerPrefs.Save();
+        bool rain = GameSession.Rain;
+        var dn = FindFirstObjectByType<DayNightCycle>();
+        bool passed = Mode == GameSession.Mode.Exam && report.Decision.Passed;
+        var fresh = Records.CheckBadges(passed, passed && report.Faults.Count == 0, rain, dn != null && dn.IsNight);
+        if (fresh.Count > 0)
+        {
+            string names = string.Join(", ", fresh.ConvertAll(b => GameSession.T(b.En, b.Fr)));
+            DriverHud.Hint(GameSession.T("New badge: ", "Nouveau badge : ") + names, 8f);
+        }
     }
 
     /// <summary>Title, colour and line for the report screen in this mode.</summary>

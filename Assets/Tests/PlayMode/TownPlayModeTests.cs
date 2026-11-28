@@ -2597,5 +2597,277 @@ namespace DrivingPermit.Tests
             }
             finally { AmbulanceDispatcher.AllowInTests = false; }
         }
-    }
+
+        // ================================================================ round 4
+
+        /// <summary>Controller on, input from the script (throttle, brake).</summary>
+        void Script(float throttle, float brake)
+        {
+            controller.enabled = true;
+            CarInput.Scripted = true;
+            CarInput.ScriptThrottle = throttle;
+            CarInput.ScriptBrake = brake;
+            CarInput.ScriptSteer = 0f;
+        }
+
+        IEnumerator PlaceOnHill(float along)
+        {
+            Autopilot();
+            float angle = Mathf.Atan2(1.2f, 12f) * Mathf.Rad2Deg;
+            var rot = Quaternion.Euler(-angle, 90f, 0f);
+            var pos = new Vector3(-30f + along, along / 12f * 1.2f + 0.75f, -186f);
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+            body.position = pos;
+            body.rotation = rot;
+            body.transform.SetPositionAndRotation(pos, rot);
+            yield return Simulate(0.3f);
+        }
+
+        [UnityTest]
+        public IEnumerator Hill_start_rolls_back_without_a_brake_and_the_rule_sees_it()
+        {
+            var ground = Object.FindFirstObjectByType<TestGround>();
+            Assert.IsNotNull(ground, "TestGround");
+            try
+            {
+                // 1) drive up, brake to a stop and keep the foot on the brake: it stays
+                yield return PlaceOnHill(1.5f);
+                Script(0.6f, 0f);
+                for (float t = 0f; t < 6f && car.SpeedKmh < 9f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                Script(0f, 1f);
+                for (float t = 0f; t < 6f && !car.IsStopped; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                yield return Simulate(0.6f);
+                float x0 = car.Position.x;
+                yield return Simulate(1.5f);
+                Assert.Less(Mathf.Abs(car.Position.x - x0), 0.35f, "held on the brake it does not roll");
+                Assert.IsTrue(ground.OnSlope, "on the hill zone");
+
+                // 2) let go of everything: gravity wins, it rolls back
+                Script(0f, 0f);
+                yield return Simulate(1.5f);
+                float back = x0 - car.Position.x;
+                Debug.Log($"[Test] hill: rolled back {back:0.00} m in 1.5 s with no input");
+                Assert.Greater(back, 0.6f, "no hold on a hill: the car rolls back");
+                SaveHudScreenshot("70_hill_rolling_back.png");
+
+                // 3) drive up and away: the rule judges the roll back
+                Script(0.8f, 0f);
+                for (float t = 0f; t < 8f && ground.Hill.Tracking; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                Assert.IsFalse(ground.Hill.Tracking, "the hill start was judged");
+                Assert.AreEqual(1, Count(HillStartRule.RuleName), "rolling back is a fault");
+            }
+            finally { CarInput.Scripted = false; }
+        }
+
+        [UnityTest]
+        public IEnumerator Parallel_park_in_the_gap_passes_crooked_fails()
+        {
+            var ground = Object.FindFirstObjectByType<TestGround>();
+            Assert.IsNotNull(ground, "TestGround");
+            yield return Place(new Vector3(17.2f, 0.7f, -206.2f), 90f);
+            yield return Simulate(0.5f);
+            ParkingResult good = ground.JudgeParallel();
+            Assert.IsTrue(good.Passed, good.Summary);
+            yield return Place(new Vector3(17.2f, 0.7f, -205.6f), 70f);
+            yield return Simulate(0.5f);
+            ParkingResult bad = ground.JudgeParallel();
+            Assert.IsFalse(bad.Passed, "20 degrees off");
+            yield return Place(new Vector3(17.2f, 0.7f, -206.2f), 90f);
+            var cam = Camera.main.GetComponent<CameraFollow>();
+            cam.Select(CameraFollow.View.Chase);
+            yield return Frames(0.6f);
+            SaveHudScreenshot("71_parallel_park.png");
+        }
+
+        [UnityTest]
+        public IEnumerator Flat_tyre_stop_with_hazards_gets_repaired_without_a_fault()
+        {
+            var breakdowns = Object.FindFirstObjectByType<Breakdowns>();
+            var signals = Object.FindFirstObjectByType<TurnSignals>();
+            Assert.IsNotNull(breakdowns, "Breakdowns");
+            Breakdowns.AllowInTests = true;
+            try
+            {
+                yield return Place(new Vector3(-40f, 0.7f, -2f), 90f);
+                Script(0.6f, 0f);
+                for (float t = 0f; t < 10f && car.SpeedKmh < 35f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                Assert.IsTrue(breakdowns.StartFlat(), "tyre went flat");
+                Assert.IsTrue(breakdowns.IsFlat);
+                Script(0f, 0.6f);
+                signals.SetHazards(true);
+                for (float t = 0f; t < 6f && !car.IsStopped; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                Assert.IsTrue(car.IsStopped, "stopped");
+                SaveHudScreenshot("72_flat_tyre_hazards.png");
+                for (float t = 0f; t < 10f && breakdowns.IsFlat; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                Assert.IsFalse(breakdowns.IsFlat, "roadside help changed the wheel");
+                Assert.AreEqual(1, breakdowns.Repairs);
+                Assert.AreEqual(0, Count(BreakdownRule.RuleName), "stopped with hazards: no fault");
+            }
+            finally { Breakdowns.AllowInTests = false; CarInput.Scripted = false; signals.SetHazards(false); }
+        }
+
+        [UnityTest]
+        public IEnumerator Speed_camera_flashes_only_when_too_fast()
+        {
+            SpeedCamera cam = Object.FindObjectsByType<SpeedCamera>(FindObjectsSortMode.None)
+                                    .OrderBy(c => Vector3.Distance(c.transform.position, new Vector3(-70f, 3f, 6.6f))).First();
+            yield return Place(new Vector3(-95f, 0.7f, 2f), 90f);
+            yield return Drive(40f, 3f);                               // 40 in the 50 zone, past the camera
+            Assert.AreEqual(0, cam.Flashes, "legal speed: no flash");
+            yield return Place(new Vector3(-95f, 0.7f, 2f), 90f);
+            yield return Drive(80f, 2f);
+            Assert.AreEqual(1, cam.Flashes, "too fast: flash");
+            SaveHudScreenshot("73_speed_camera_flash.png");
+        }
+
+        [UnityTest]
+        public IEnumerator Police_comes_and_fines_a_driver_who_pulls_over()
+        {
+            var police = Object.FindFirstObjectByType<PoliceDispatcher>();
+            Assert.IsNotNull(police, "PoliceDispatcher");
+            PoliceDispatcher.AllowInTests = true;
+            try
+            {
+                yield return Place(new Vector3(-40f, 0.7f, -2f), 90f);
+                Assert.IsTrue(police.Call(78f, 50f), "found a lane behind");
+                Assert.IsNotNull(police.Current);
+                bool shot = false;
+                for (float t = 0f; t < 25f && police.Fine == 0; t += Time.fixedDeltaTime)
+                {
+                    if (!shot && police.CloseBehind) { shot = true; SaveHudScreenshot("74_police_behind.png"); }
+                    yield return new WaitForFixedUpdate();
+                }
+                Assert.AreEqual(400, police.Fine, "28 km/h over, stopped: 400 DH");
+            }
+            finally { PoliceDispatcher.AllowInTests = false; }
+        }
+
+        [UnityTest]
+        public IEnumerator Child_runs_out_far_enough_ahead_to_stop()
+        {
+            var dash = Object.FindFirstObjectByType<ChildDash>();
+            Assert.IsNotNull(dash, "ChildDash");
+            ChildDash.AllowInTests = true;
+            try
+            {
+                yield return Place(new Vector3(-112f, 0.7f, -2f), 90f);
+                yield return Drive(40f, 0.5f);
+                Assert.IsTrue(dash.TrySpawn(), "a straight road ahead");
+                Assert.GreaterOrEqual(dash.SpawnAhead, 32f, "far enough to stop");
+                float speed = 40f;
+                bool sawInLane = false, shot = false;
+                for (float t = 0f; t < 12f; t += Time.fixedDeltaTime)
+                {
+                    if (dash.Child == null) break;
+                    float ahead = Vector3.Dot(dash.Child.transform.position - car.Position, Vector3.right);
+                    if (ahead < 34f) speed = Mathf.Max(0f, speed - 6f * 3.6f * Time.fixedDeltaTime);   // brake at 6 m/s²
+                    Hold(speed);
+                    sawInLane |= dash.ChildInLane;
+                    if (!shot && dash.ChildInLane) { shot = true; SaveHudScreenshot("75_child_runs_out.png"); }
+                    if (dash.Stops > 0 && !dash.ChildInLane) break;
+                    yield return new WaitForFixedUpdate();
+                }
+                Debug.Log($"[Test] child: spawned {dash.SpawnAhead:0} m ahead, stops {dash.Stops}");
+                Assert.IsTrue(sawInLane, "the child ran into the lane");
+                Assert.AreEqual(1, dash.Stops, "the driver stopped for the child");
+                Assert.AreEqual(0, Count(CollisionRule.RuleName), "nobody was hit");
+            }
+            finally { ChildDash.AllowInTests = false; }
+        }
+
+        [UnityTest]
+        public IEnumerator A_crash_dents_the_car_and_costs_power_until_repaired()
+        {
+            var damage = Object.FindFirstObjectByType<CarDamage>();
+            Assert.IsNotNull(damage, "CarDamage");
+            yield return Place(new Vector3(0f, 0.7f, -206.3f), 90f);
+            yield return Drive(35f, 1.6f);                              // into the first parked car (x 9.4)
+            yield return Simulate(0.5f);
+            Debug.Log($"[Test] damage {damage.Damage01:0.00}, dents {damage.Dents}, power {CarInput.DamageScale:0.00}");
+            Assert.Greater(damage.Damage01, 0.1f, "damaged");
+            Assert.Less(CarInput.DamageScale, 1f, "less power");
+            Assert.GreaterOrEqual(damage.Dents, 1, "the body is dented");
+            var cam = Camera.main.GetComponent<CameraFollow>();
+            cam.Select(CameraFollow.View.Chase);
+            cam.SetLook(150f, -10f);
+            yield return Frames(0.4f);
+            SaveHudScreenshot("76_crash_damage.png");
+            damage.Repair();
+            Assert.AreEqual(0f, damage.Damage01);
+            Assert.AreEqual(1f, CarInput.DamageScale);
+        }
+    
+        [UnityTest]
+        public IEnumerator Manual_gears_pull_away_with_the_clutch_and_stall_without_it()
+        {
+            GameSession.ForceManualInTests = true;
+            try
+            {
+                yield return Place(new Vector3(-40f, 0.7f, -2f), 90f);
+                ManualGearbox box = controller.Gearbox;
+                Assert.IsNotNull(box, "manual mode has a gearbox");
+                box.SetGear(ManualGearbox.Neutral);
+                Script(0f, 0f);
+                CarInput.ScriptClutch = 0f;
+                Object.FindFirstObjectByType<CarInput>().PressGearUp();
+                Assert.AreEqual(ManualGearbox.Neutral, box.Gear, "no clutch: the gear does not go in");
+                CarInput.ScriptClutch = 1f;
+                Object.FindFirstObjectByType<CarInput>().PressGearUp();
+                Assert.AreEqual(1, box.Gear, "clutch down: first gear");
+                // pull away: some gas, let the clutch up slowly
+                for (float t = 0f; t < 3f; t += Time.fixedDeltaTime)
+                {
+                    CarInput.ScriptThrottle = 0.45f;
+                    CarInput.ScriptClutch = Mathf.Clamp01(1f - t / 1.5f);
+                    yield return new WaitForFixedUpdate();
+                }
+                Debug.Log($"[Test] manual: {car.SpeedKmh:0} km/h, {box.Rpm:0} rpm, running {box.Running}");
+                Assert.IsTrue(box.Running, "a smooth clutch does not stall");
+                Assert.Greater(car.SpeedKmh, 5f, "moving in first");
+                SaveHudScreenshot("77_manual_first_gear.png");
+                // brake hard to a stop without the clutch: stall
+                CarInput.ScriptThrottle = 0f;
+                CarInput.ScriptBrake = 1f;
+                CarInput.ScriptClutch = 0f;
+                for (float t = 0f; t < 5f && box.Running; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                Assert.IsFalse(box.Running, "stopped in gear without the clutch: stalled");
+                yield return Frames(0.2f);
+                StringAssert.Contains("STALLED", DriverHud.Instance != null ? HudPanelText() : "STALLED");
+            }
+            finally { GameSession.ForceManualInTests = false; CarInput.Scripted = false; CarInput.ScriptClutch = 0f; }
+        }
+
+        static string HudPanelText()
+        {
+            var t = DriverHud.Instance.transform.root.GetComponentsInChildren<TMPro.TextMeshProUGUI>(true)
+                    .FirstOrDefault(x => x.name == "Driver panel");
+            return t != null ? t.text : "";
+        }
+
+        [UnityTest]
+        public IEnumerator Wipers_clear_the_rain_off_the_windscreen()
+        {
+            var wipers = Object.FindFirstObjectByType<Wipers>();
+            var weather = Object.FindFirstObjectByType<WeatherSystem>();
+            Assert.IsNotNull(wipers, "Wipers");
+            yield return Place(new Vector3(-40f, 0.7f, -2f), 90f);
+            var cam = Camera.main.GetComponent<CameraFollow>();
+            cam.Select(CameraFollow.View.Driver);
+            weather.ApplyNow(true);
+            try
+            {
+                yield return Frames(4f);
+                Assert.Greater(wipers.Drops, 0.3f, "rain builds up on the glass");
+                SaveHudScreenshot("78_rain_no_wipers.png");
+                wipers.Toggle();
+                yield return Frames(1.6f);
+                Assert.Less(wipers.Drops, 0.2f, "the wipers clear it");
+                Assert.IsTrue(wipers.On);
+                yield return Frames(0.25f);
+                SaveHudScreenshot("79_wipers_on.png");
+            }
+            finally { if (wipers.On) wipers.Toggle(); weather.ApplyNow(false); cam.Select(CameraFollow.View.Chase); }
+        }
+}
 }

@@ -40,6 +40,11 @@ Keyboard keys are physical positions, so W is Z on AZERTY and A is Q.
 | Menu / pause | Esc, P | | |
 | Radio: next station / off | N | D-pad right | |
 | Rain on / off | F11 | D-pad left | |
+| Seatbelt on / off | B | D-pad down | |
+| Hazard lights | G | | |
+| Wipers on / off | K | | |
+| Manual gearbox: gear up / down (clutch down first) | E / Q (AZERTY: E / A) | A-Cross / X-Square | |
+| Manual gearbox: clutch | Left Shift | | Clutch pedal (after Settings > More > Wheel pedals) |
 
 Testing keys ("Session" map): F1 = 30 fps, F2 = 144 fps, F3 = unlimited, F4 = reset trip meter,
 1 to 9 = teleport to test spots, F5 / F6 / F7 = parking poses A / B / C,
@@ -198,6 +203,25 @@ Credits: Barlow font, copyright 2017 The Barlow Project Authors (github.com/jpt/
 | City bus | A 10.5 m blue bus joins the traffic: slower, and it pulls up for about 7 s every 180 m or so (never in or near a junction), like a bus stop (`AICar` bus mode, `Editor/TrafficBuilder.Special`) |
 | Ambulance | About every 3 minutes (first after 70 s) an ambulance with flashing blue lights and a two-tone siren comes up behind you. Slow down: it moves out and goes round you. Keep driving in its way and it is a Minor fault (`Traffic/AmbulanceDispatcher`, `Traffic/EmergencyVehicle`, `Rules/EmergencyRule`). Not in missions |
 
+## Round 4 (realism and fun)
+
+| Feature | What it is |
+|---|---|
+| Start check | Before you pull away in the exam: belt on (B), left indicator, a look over your left shoulder. A sticky tip lists what is missing; pulling away without them is one Minor. Driving without the belt later is one Minor (`Rules/StartCheckRule`) |
+| Shoulder check | Indicate and turn: look to that side (right mouse / right stick) in the 7 s before the turn. First miss: a reminder only, then Minor, at most 2 (`Rules/ShoulderCheckRule`, `Rules/LookHistory`) |
+| Night headlights | Driving in the dark without lights for 15 s is one Minor (`Rules/HeadlightRule`) |
+| Test ground | South of the Avenue: a hill with a stop line and a parallel-parking gap between two parked cars (`World/TestGround`). Missions 4 "Hill start" and 5 "Parallel park". Rolling back over 0.5 m is Minor, over 2.5 m Serious (`Rules/HillStartRule`). A car now rolls back on a slope when you let go of every pedal |
+| People on foot | More walkers at the zebras, plus a child who sometimes runs out after a ball, far enough ahead to stop if you watch your speed (`Game/ChildDash`) |
+| Speed cameras and police | Four cameras flash if you pass more than 5 km/h over the limit. In Free drive a police car then comes up behind you: stop and you get a fine (300 / 400 / 700 DH), keep going and it doubles (`Game/SpeedCamera`, `Game/PoliceDispatcher`) |
+| Breakdown | A front tyre can go flat: the car pulls to one side. Stop and put the hazards on (G); roadside help changes the wheel. Not stopping in 25 s, or no hazards, is Minor (`Game/Breakdowns`, `Rules/BreakdownRule`) |
+| Car damage | Hard hits dent the body, cost power and make smoke past one third. The petrol station repairs it (`Game/CarDamage`) |
+| Manual gearbox | Settings > More settings > Gearbox: R, N, 1 to 5 with a clutch. Change gear with the clutch down; stop in gear without it and the engine stalls (hold the clutch 1 s to restart). Some gas helps you pull away (`Rules/ManualGearbox`) |
+| Wipers | In rain, drops build up on the windscreen in the driver's seat; K turns the wipers on and they sweep it clear (`Game/Wipers`) |
+| Wheel pedals | Settings > More settings > Wheel pedals: press throttle, brake, then clutch once and the game learns your pedal axes (`Game/PedalSetup`). Not tried on a real wheel |
+| Left door mirror | In the driver's seat a small door mirror sits on the left (`CameraRig/RearViews`) |
+| Fault replay | On the report, click a numbered dot on the map: the car's path from 5 s before the fault plays again in the map's place (`UI/FaultReplay`) |
+| Badges | 11 badges (first pass, clean pass, rain, night, hill, parallel, ambulance, child...), shown in Records (`Rules/Badges`) |
+
 ### Windows build and self-test
 
 `Driving Permit > Build Windows game` (or `-executeMethod PlayerBuild.BuildWindows`) writes
@@ -214,13 +238,15 @@ screenshot at each step, writes the frame rates to `autoplay.txt` and quits (`Ga
 - Civilians cross only at zebras, not at the traffic lights.
 - AI cars cross a junction one at a time, and they wait behind a parked player instead of overtaking
   (only the ambulance goes round you).
-- Not made: car damage (dents, smoke, power loss), replay, manual gears with a clutch, wipers.
+- The fault replay moves only your car; the other cars show where they are now.
+- No French examiner voice: Windows here has only English voices. Install a French voice pack
+  (Settings > Time & language > Speech), then run `Tools/voice.ps1 -French` to make the French clips.
 - The motorcycle cannot fall over (the stabiliser holds it up), and the exam rules and parking bay
   are the car's: the truck does not fit the parking bay.
 - Civilians use NavMesh obstacle avoidance at low quality: in a crowd two can briefly overlap.
 - Building windows are textures, not geometry; the night glow is the same on every lit window.
 - After moving roads or pavements by hand, run Rebuild Town again or civilians walk on the old NavMesh.
-- Steering-wheel pedals are not bound (only the wheel axis), because pedal axes differ by brand.
+- Steering-wheel pedals use a one-time setup in Settings because pedal axes differ by brand; not tested on hardware.
 - In the Editor, turn off "VSync" in the Game view, or F1 / F2 cannot change the frame rate.
 - Leftovers from the URP template (SampleScene, TutorialInfo, InputSystem_Actions) are unused.
 

@@ -80,6 +80,9 @@ namespace DrivingPermit.Rules
             float free = IdleRpm + throttle * (RedlineRpm - IdleRpm);
             // free-revving: the engine moves quickly towards its own target
             float target = engage <= 0.01f ? free : Lerp(free, Math.Max(0f, coupled), engage * engage);
+            // with some gas on, the engine fights back against a slipping clutch (a learner can pull
+            // away on a slow clutch); with no gas, letting the clutch up at a stop stalls it
+            if (throttle > 0.1f && engage > 0.01f) target = Math.Max(target, 500f + 900f * throttle);
             float rate = engage <= 0.01f ? 9f : 14f;
             rpm += (target - rpm) * Math.Min(1f, rate * dt);
 

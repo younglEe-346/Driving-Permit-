@@ -260,6 +260,8 @@ MonoBehaviour:
   agent: {fileID: 8480007669243185528}
   pedestrian: {fileID: 0}
   walkClipSpeed: 1.358
+  external: 0
+  ExternalSpeed: 0
   minRate: 0.35
   response: 8
 --- !u!1 &1230789743418543345

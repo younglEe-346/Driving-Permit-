@@ -21,6 +21,43 @@ public static class Records
     public static int MissionStars(int i) => PlayerPrefs.GetInt(P + "m" + i + ".stars", 0);
     public static float MissionTime(int i) => PlayerPrefs.GetFloat(P + "m" + i + ".time", 0f);
 
+    public static int Fines => PlayerPrefs.GetInt(P + "fines", 0);
+    public static int CleanPasses => PlayerPrefs.GetInt(P + "cleanPasses", 0);
+    public static void AddFine(int dirhams) { if (!Application.isBatchMode) PlayerPrefs.SetInt(P + "fines", Fines + dirhams); }
+
+    /// <summary>Counters for the badges: "hill", "parallel", "ambulance", "child".</summary>
+    public static int Count(string key) => PlayerPrefs.GetInt(P + "count." + key, 0);
+    public static void AddCount(string key, int n = 1) { if (!Application.isBatchMode && n > 0) PlayerPrefs.SetInt(P + "count." + key, Count(key) + n); }
+
+    public static HashSet<string> Badges()
+    {
+        return new HashSet<string>(PlayerPrefs.GetString(P + "badges", "").Split('|').Where(s => s.Length > 0));
+    }
+
+    /// <summary>Checks the badges after a run; saves and returns the new ones.</summary>
+    public static List<DrivingPermit.Rules.Badges.Badge> CheckBadges(bool passedNow, bool cleanNow, bool rainNow, bool nightNow)
+    {
+        int three = 0;
+        for (int i = 0; i < Missions.All.Length; i++) if (MissionStars(i) >= 3) three++;
+        var stats = new BadgeStats
+        {
+            Exams = Exams, Passes = Passes, CleanPasses = CleanPasses, Kilometres = Kilometres,
+            MissionsWithThreeStars = three, MissionCount = Missions.All.Length,
+            CleanHillStarts = Count("hill"), ParallelParks = Count("parallel"),
+            AmbulancesLetPast = Count("ambulance"), ChildStops = Count("child"),
+            PassedNow = passedNow, CleanNow = cleanNow, RainNow = rainNow, NightNow = nightNow,
+        };
+        HashSet<string> owned = Badges();
+        var fresh = DrivingPermit.Rules.Badges.NewlyEarned(stats, owned);
+        if (fresh.Count > 0)
+        {
+            foreach (var b in fresh) owned.Add(b.Id);
+            PlayerPrefs.SetString(P + "badges", string.Join("|", owned));
+            PlayerPrefs.Save();
+        }
+        return fresh;
+    }
+
     public static void AddDistance(float km) => PlayerPrefs.SetFloat(P + "km", Kilometres + Mathf.Max(0f, km));
 
     public static void ExamDone(ExamReport report, int stars)
@@ -29,6 +66,7 @@ public static class Records
         if (report.Decision.Passed)
         {
             PlayerPrefs.SetInt(P + "passes", Passes + 1);
+            if (report.Faults.Count == 0) PlayerPrefs.SetInt(P + "cleanPasses", CleanPasses + 1);
             if (BestPassTime <= 0f || report.DurationSeconds < BestPassTime) PlayerPrefs.SetFloat(P + "passTime", report.DurationSeconds);
         }
         if (stars > BestExamStars) PlayerPrefs.SetInt(P + "examStars", stars);
@@ -91,6 +129,14 @@ public static class Records
         {
             sb.Append($"\n  {Missions.All[i].Title}   {Stars(MissionStars(i))}");
             if (MissionTime(i) > 0f) sb.Append($"   {ReportFormatter.Clock(MissionTime(i))}");
+        }
+        if (Fines > 0) sb.Append($"\n<b>{T("Police fines", "Amendes")}</b>  {Fines} DH");
+        HashSet<string> owned = Badges();
+        sb.Append($"\n\n<b>{T("Badges", "Badges")}</b>  {owned.Count} / {DrivingPermit.Rules.Badges.All.Length}");
+        foreach (var b in DrivingPermit.Rules.Badges.All)
+        {
+            bool has = owned.Contains(b.Id);
+            sb.Append(has ? $"\n  <color=#FFD24D>★</color> {T(b.En, b.Fr)}" : $"\n  <color=#55606B>☆ {T(b.En, b.Fr)} — {T(b.HowEn, b.HowFr)}</color>");
         }
         var top = TopFaults(4);
         sb.Append($"\n\n<b>{T("Faults made most often", "Fautes les plus fréquentes")}</b>");

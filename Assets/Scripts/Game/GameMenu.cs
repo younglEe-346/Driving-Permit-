@@ -154,6 +154,20 @@ public class GameMenu : MonoBehaviour
             () => { if (radio != null) radio.Next(); });
         Add(() => $"{GameSession.T("Examiner voice", "Voix de l'examinateur")}:  <b>{(GameSession.Voice ? GameSession.T("On", "Oui") : GameSession.T("Off", "Non"))}</b>",
             () => GameSession.Voice = !GameSession.Voice);
+        Add(() => GameSession.T("More settings…", "Autres réglages…"), () => ShowMoreSettings(() => ShowSettings(backTo)));
+        Add(() => GameSession.T("Back", "Retour"), backTo);
+        Open();
+    }
+
+    void ShowMoreSettings(Action backTo)
+    {
+        Page(GameSession.T("MORE SETTINGS", "AUTRES RÉGLAGES"), GameSession.T("Click a line to change it", "Cliquez sur une ligne pour la changer"), null, backTo);
+        Add(() => $"{GameSession.T("Gearbox", "Boîte de vitesses")}:  <b>{(GameSession.ManualGears ? GameSession.T("Manual (E / Q, clutch Left Shift)", "Manuelle (E / Q, embrayage Maj gauche)") : GameSession.T("Automatic", "Automatique"))}</b>",
+            () => GameSession.ManualGears = !GameSession.ManualGears);
+        Add(() => $"{GameSession.T("Road events (flat tyre, child, police)", "Imprévus (crevaison, enfant, police)")}:  <b>{(GameSession.RoadEvents ? GameSession.T("On", "Oui") : GameSession.T("Off", "Non"))}</b>",
+            () => GameSession.RoadEvents = !GameSession.RoadEvents);
+        Add(() => $"{GameSession.T("Wheel pedals", "Pédalier du volant")}:  <b>{(PedalSetup.Configured ? GameSession.T("Set — click to set again", "Réglé — cliquez pour refaire") : GameSession.T("Not set — click to set up", "Non réglé — cliquez pour régler"))}</b>",
+            () => { if (PedalSetup.Instance != null) { CloseMenu(); Time.timeScale = 1f; PedalSetup.Instance.Calibrate(); } });
         Add(() => GameSession.T("Back", "Retour"), backTo);
         Open();
     }

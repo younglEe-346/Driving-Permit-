@@ -34,9 +34,9 @@ public class DriverHud : MonoBehaviour
         var hintGo = new GameObject("Hint", typeof(RectTransform));
         hintGo.transform.SetParent(canvasRoot, false);
         var hr = (RectTransform)hintGo.transform;
-        hr.anchorMin = hr.anchorMax = new Vector2(0.5f, 1f);
-        hr.pivot = new Vector2(0.5f, 1f);
-        hr.anchoredPosition = new Vector2(0f, -150f);
+        hr.anchorMin = hr.anchorMax = new Vector2(0.5f, 0f);      // just above the indicator bar, clear of the rear camera
+        hr.pivot = new Vector2(0.5f, 0f);
+        hr.anchoredPosition = new Vector2(0f, 112f);
         hr.sizeDelta = new Vector2(900f, 58f);
         hintBack = hintGo.AddComponent<Image>();
         hintBack.sprite = panelSprite;
@@ -83,6 +83,25 @@ public class DriverHud : MonoBehaviour
         Instance.sticky = text;
     }
 
+    Image flash;
+    float flashAlpha;
+
+    /// <summary>A short white flash over the screen (speed camera).</summary>
+    public static void Flash()
+    {
+        if (Instance == null || Instance.canvasRoot == null) return;
+        if (Instance.flash == null)
+        {
+            var go = new GameObject("Camera flash", typeof(RectTransform));
+            go.transform.SetParent(Instance.canvasRoot, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = r.offsetMax = Vector2.zero;
+            Instance.flash = go.AddComponent<Image>();
+            Instance.flash.raycastTarget = false;
+        }
+        Instance.flashAlpha = 0.85f;
+    }
+
     public static string LastHint => Instance != null && Instance.hint != null ? Instance.hint.text : "";
 
     void Update()
@@ -103,6 +122,12 @@ public class DriverHud : MonoBehaviour
                 s += $"\n<color={col}>" + GameSession.T("DAMAGE", "DÉGÂTS") + $" {Damage01 * 100f:0}%</color>";
             }
             panel.text = s;
+        }
+        if (flash != null)
+        {
+            flashAlpha = Mathf.MoveTowards(flashAlpha, 0f, Time.unscaledDeltaTime * 3f);
+            flash.color = new Color(1f, 1f, 1f, flashAlpha);
+            flash.enabled = flashAlpha > 0.001f;
         }
         bool timed = Time.unscaledTime < hintUntil;
         if (!timed && sticky != null) hint.text = sticky;

@@ -118,7 +118,7 @@ public static partial class TownBuilder
         Require(actions, ActionsPath);
 
         CarRig car = SetupCar(actions);
-        Set(town.GetComponentInChildren<Pedestrian>(true), "car", car.State);   // the zebra pedestrian waits for it
+        foreach (Pedestrian p in town.GetComponentsInChildren<Pedestrian>(true)) Set(p, "car", car.State);   // zebra pedestrians wait for it
         SetupCamera(car);
         ExamRig exam = SetupExam(car, bay, actions, out SessionInput session);
         SetupVehicles(car, session);
@@ -567,8 +567,14 @@ public static partial class TownBuilder
     {
         // Phase 2: two more crossings in the south district (used by the civilians).
         Transform more = Group("Zebra crossings (south district)");
-        ZebraAt(more, "South Road school", new Vector3(40f, 0f, -100f), roadAlongZ: false);
-        ZebraAt(more, "Market Street", new Vector3(80f, 0f, -50f), roadAlongZ: true);
+        ZebraCrossing school = ZebraAt(more, "South Road school", new Vector3(40f, 0f, -100f), roadAlongZ: false);
+        ZebraCrossing market = ZebraAt(more, "Market Street", new Vector3(80f, 0f, -50f), roadAlongZ: true);
+        // Round 4: people cross at these too, and at two new crossings on the Boulevard
+        ZebraWalker(more, school, new Vector3(40f, 0f, -100f), false, "b");
+        ZebraWalker(more, market, new Vector3(80f, 0f, -50f), true, "g");
+        Transform blvd = Group("Zebra crossings (Boulevard)");
+        ZebraWalker(blvd, ZebraAt(blvd, "Boulevard west", new Vector3(-90f, 0f, 0f), roadAlongZ: false), new Vector3(-90f, 0f, 0f), false, "a");
+        ZebraWalker(blvd, ZebraAt(blvd, "Boulevard east", new Vector3(120f, 0f, 0f), roadAlongZ: false), new Vector3(120f, 0f, 0f), false, "h");
 
         Transform z = Group("Zebra crossing");
         const float zc = -60f;
@@ -596,6 +602,38 @@ public static partial class TownBuilder
         capsule.radius = 0.3f / scale;
         var ped = walker.AddComponent<Pedestrian>();
         SetF(ped, "walkSpeed", CivilianAnimation.WalkSpeed * scale);
+        TownArt.AddCivilianAnimator(walker, scale, null, ped);
+        Set(ped, "crossing", crossing);
+        Set(ped, "sideA", sideA);
+        Set(ped, "sideB", sideB);
+    }
+
+    /// <summary>Round 4: a person who waits and crosses at this zebra (off in tests unless asked).</summary>
+    static void ZebraWalker(Transform parent, ZebraCrossing crossing, Vector3 center, bool roadAlongZ, string look)
+    {
+        Quaternion rot = roadAlongZ ? Quaternion.identity : Quaternion.Euler(0f, 90f, 0f);
+        Vector3 across = rot * Vector3.right;
+        var sideA = new GameObject("Pavement A").transform;
+        sideA.SetParent(parent, false);
+        sideA.position = center - across * 6.5f;
+        var sideB = new GameObject("Pavement B").transform;
+        sideB.SetParent(parent, false);
+        sideB.position = center + across * 6.5f;
+        GameObject walker = TownArt.CivilianModel(look, out float scale);
+        walker.name = "Pedestrian";
+        walker.transform.SetParent(parent, false);
+        walker.transform.SetPositionAndRotation(sideA.position, Quaternion.LookRotation(across));
+        var body = walker.AddComponent<Rigidbody>();
+        body.isKinematic = true;
+        body.useGravity = false;
+        body.interpolation = RigidbodyInterpolation.Interpolate;
+        var capsule = walker.AddComponent<CapsuleCollider>();
+        capsule.center = new Vector3(0f, 0.9f / scale, 0f);
+        capsule.height = 1.8f / scale;
+        capsule.radius = 0.3f / scale;
+        var ped = walker.AddComponent<Pedestrian>();
+        SetF(ped, "walkSpeed", CivilianAnimation.WalkSpeed * scale);
+        SetB(ped, "extra", true);
         TownArt.AddCivilianAnimator(walker, scale, null, ped);
         Set(ped, "crossing", crossing);
         Set(ped, "sideA", sideA);

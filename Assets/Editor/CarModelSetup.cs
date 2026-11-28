@@ -68,7 +68,7 @@ public static class CarModelSetup
         mi.animationType = ModelImporterAnimationType.None;
         mi.materialImportMode = ModelImporterMaterialImportMode.None;   // our own URP material
         mi.meshCompression = ModelImporterMeshCompression.Off;
-        mi.isReadable = false;                    // keep the mesh only on the GPU
+        mi.isReadable = true;                     // round 4: crash dents move the vertices
         mi.optimizeMeshPolygons = true;
         mi.optimizeMeshVertices = true;
         mi.importNormals = ModelImporterNormals.Import;    // flat shading from Blender

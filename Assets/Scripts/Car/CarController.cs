@@ -54,6 +54,9 @@ public class CarController : VehicleDrive
     [Tooltip("How fast the wheels turn, degrees per second.")]
     [SerializeField] float steerSpeed = 120f;
 
+    [Header("Manual gearbox (menu: Settings > Gearbox)")]
+    [SerializeField] float enginePeakTorque = 165f;
+
     const float Deadzone = 0.05f;
     const float MsToKmh = 3.6f;
 
@@ -85,7 +88,38 @@ public class CarController : VehicleDrive
     public override float SteerLimit => steerLimit;
     public override float SteerAngle => steerAngle;
 
-    bool isBraking, isReversing, absActive;
+    bool isBraking, isReversing, absActive, brakeHold;
+    ManualGearbox gearbox;
+
+    /// <summary>The manual gearbox when it is switched on in the settings, else null.</summary>
+    public ManualGearbox Gearbox => GameSession.ManualGears ? gearbox : null;
+
+    void OnEnable()
+    {
+        if (input == null) return;
+        input.GearUpPressed += GearUp;
+        input.GearDownPressed += GearDown;
+    }
+
+    void OnDisable()
+    {
+        if (input == null) return;
+        input.GearUpPressed -= GearUp;
+        input.GearDownPressed -= GearDown;
+    }
+
+    void GearUp() { if (GameSession.ManualGears && gearbox != null && !gearbox.Shift(+1, input.Clutch)) GrindHint(); }
+    void GearDown() { if (GameSession.ManualGears && gearbox != null && !gearbox.Shift(-1, input.Clutch)) GrindHint(); }
+    static void GrindHint() => DriverHud.Hint(GameSession.T("Press the clutch (Left Shift) to change gear", "Débrayez (Maj gauche) pour changer de vitesse"), 2.5f);
+
+    void Update()
+    {
+        if (DriverHud.Instance == null || !isActiveAndEnabled) return;
+        bool manual = GameSession.ManualGears && gearbox != null;
+        DriverHud.Instance.Manual = manual;
+        DriverHud.Instance.Gear = manual ? ManualGearbox.GearName(gearbox.Gear) : "D";
+        DriverHud.Instance.EngineOff = manual && !gearbox.Running;
+    }
     float engineLoad, steerLimit, brakeEffort;
 
     void Awake()
@@ -100,6 +134,8 @@ public class CarController : VehicleDrive
         if (!ok) { enabled = false; return; }
 
         steering = new SteeringLimit(lowSpeedKmh, highSpeedKmh, maxSteerAngle, minSteerAngle);
+        gearbox = new ManualGearbox(enginePeakTorque * (motorTorque / 800f), wheelRL.radius);
+        gearbox.Stalled += () => DriverHud.Hint(GameSession.T("Stalled! Press the clutch (Left Shift) to restart", "Calé ! Appuyez sur l'embrayage (Maj gauche)"), 3f);
         all = new[] { wheelFL, wheelFR, wheelRL, wheelRR };
         abs = new AbsChannel[4];
         for (int i = 0; i < 4; i++) abs[i] = new AbsChannel(absSlipLimit, absReleaseSeconds, absReleaseFraction, absMinKmh);
@@ -109,7 +145,8 @@ public class CarController : VehicleDrive
     {
         float forwardKmh = Vector3.Dot(rb.linearVelocity, transform.forward) * MsToKmh;
         ApplySteering(Mathf.Abs(forwardKmh));
-        ApplyPedals(forwardKmh);
+        if (GameSession.ManualGears) ApplyManual(forwardKmh);
+        else ApplyPedals(forwardKmh);
     }
 
     void ApplySteering(float speedKmh)
@@ -123,6 +160,32 @@ public class CarController : VehicleDrive
         wheelFR.steerAngle = steerAngle;
     }
 
+    /// <summary>Manual: the gearbox drives the rear wheels; the brake pedal only brakes (reverse is the R gear).</summary>
+    void ApplyManual(float forwardKmh)
+    {
+        float gas = input.Throttle, pedal = input.Brake;
+        gearbox.Step(forwardKmh / MsToKmh, gas, input.Clutch, Time.fixedDeltaTime);
+        float drive = gearbox.WheelTorque * 0.5f;                  // per driven wheel
+        bool footBrake = pedal > Deadzone;
+        float brake = footBrake ? brakeTorque * pedal : 0f;
+        float slope = Vector3.Dot(transform.forward, Vector3.up);
+        if (Mathf.Abs(slope) > 0.04f && rb.IsSleeping()) rb.WakeUp();
+        isBraking = footBrake && Mathf.Abs(forwardKmh) > directionSwitchKmh;
+        brakeEffort = isBraking ? pedal : 0f;
+        isReversing = gearbox.Gear == ManualGearbox.Reverse;
+        engineLoad = gearbox.Running ? Mathf.Max(gas, gearbox.Rpm / ManualGearbox.RedlineRpm * 0.3f) : 0f;
+        float torque = drive == 0f && Mathf.Abs(slope) > 0.04f && !footBrake && !input.Handbrake ? -0.01f * Mathf.Sign(slope) : drive;
+        wheelRL.motorTorque = torque;
+        wheelRR.motorTorque = torque;
+        for (int i = 0; i < 4; i++)
+        {
+            float wanted = i < 2 ? brake : brake * rearBrakeBias;
+            if (i >= 2 && input.Handbrake) wanted = Mathf.Max(wanted, handbrakeTorque);
+            all[i].brakeTorque = wanted;
+        }
+        absActive = false;
+    }
+
     void ApplyPedals(float forwardKmh)
     {
         float gas = input.Throttle;
@@ -131,10 +194,22 @@ public class CarController : VehicleDrive
         float drive = 0f;
         float brake = 0f;
         bool footBrake = false;
+        // On a slope (the test ground hill) the car rolls if nothing holds it, and a brake pedal
+        // that stopped the car keeps holding it until it is let go (no surprise reverse).
+        float slope = Vector3.Dot(transform.forward, Vector3.up);
+        bool onSlope = Mathf.Abs(slope) > 0.04f;
+        if (pedal <= Deadzone) brakeHold = false;
+        if (onSlope && rb.IsSleeping()) rb.WakeUp();         // a parked body sleeps and would never roll
 
         if (pedal > Deadzone && forwardKmh > directionSwitchKmh)
         {
             brake = brakeTorque * pedal;                       // moving forward: brake
+            footBrake = true;
+            brakeHold = onSlope;
+        }
+        else if (pedal > Deadzone && brakeHold)
+        {
+            brake = brakeTorque * pedal;                       // stopped on the hill: hold
             footBrake = true;
         }
         else if (gas > Deadzone && forwardKmh < -directionSwitchKmh)
@@ -147,15 +222,17 @@ public class CarController : VehicleDrive
         else if (pedal > Deadzone)
             drive = -reverseTorque * pedal;                    // stopped: reverse
         else
-            brake = idleBrakeTorque;                           // no input: engine braking / hold
+            brake = idleBrakeTorque * Mathf.Clamp01(1f - Mathf.Abs(slope) / 0.05f);   // no input: engine braking / hold (none on a hill)
 
         isBraking = footBrake;
         brakeEffort = footBrake ? brake / brakeTorque : 0f;
         isReversing = drive < 0f || (forwardKmh < -directionSwitchKmh && gas <= Deadzone);
         engineLoad = drive > 0f ? drive / motorTorque : drive < 0f ? -drive / reverseTorque : 0f;
 
-        wheelRL.motorTorque = drive;
-        wheelRR.motorTorque = drive;
+        // PhysX keeps a resting wheel stuck even on a slope; a tiny torque lets it roll free
+        float torque = drive == 0f && onSlope && brake < 1f && !input.Handbrake ? -0.01f * Mathf.Sign(slope) : drive;
+        wheelRL.motorTorque = torque;
+        wheelRR.motorTorque = torque;
 
         float rear = footBrake ? brake * rearBrakeBias : brake;
         float speed = Mathf.Abs(forwardKmh);
