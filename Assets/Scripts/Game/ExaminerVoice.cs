@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using DrivingPermit.Rules;
 using UnityEngine;
 
@@ -21,8 +22,16 @@ public class ExaminerVoice : MonoBehaviour
     bool lowFuelSaid;
     float quietUntil;
 
+    public static ExaminerVoice Instance { get; private set; }
+
+    /// <summary>Say a line from anywhere (no-op without a voice).</summary>
+    public static void Line(string key, float delay = 0f) { if (Instance != null) Instance.Say(key, delay); }
+
+    void OnDestroy() { if (Instance == this) Instance = null; }
+
     void Awake()
     {
+        Instance = this;
         source = GetComponent<AudioSource>();
         source.playOnAwake = false;
         source.spatialBlend = 0f;
@@ -45,18 +54,21 @@ public class ExaminerVoice : MonoBehaviour
     {
         var mode = ModeDirector.Instance != null ? ModeDirector.Instance.Mode : GameSession.Mode.Exam;
         Say(mode == GameSession.Mode.Exam ? "exam_start" : mode == GameSession.Mode.Mission ? "mission_start" : "free_drive", 1.2f);
+        if (mode == GameSession.Mode.Exam && ExtraChecks.On) Say("start_check", 1.5f);
+        Missions.Mission m = mode == GameSession.Mode.Mission ? ModeDirector.Instance?.Mission : null;
+        if (m != null && m.Goal == Missions.Goal.Hill) Say("hill_start", 1.5f);
+        if (m != null && m.Goal == Missions.Goal.Parallel) Say("parallel", 1.5f);   // queued after the first line
     }
 
     void Update()
     {
         if (radio != null) radio.Duck(source.isPlaying);
-        if (pending != null && Time.time >= pendingAt) { string k = pending; pending = null; Say(k); }
+        if (queue.Count > 0 && Time.time >= queue[0].at && !source.isPlaying) { string k = queue[0].key; queue.RemoveAt(0); Say(k); }
         if (fuel != null && fuel.enabled && !lowFuelSaid && fuel.Percent < 12f) { lowFuelSaid = true; Say("fuel_low"); }
         if (fuel != null && fuel.Percent > 30f) lowFuelSaid = false;
     }
 
-    string pending;
-    float pendingAt;
+    readonly List<(string key, float at)> queue = new List<(string key, float at)>();
 
     void OnManeuver(Maneuver m, string text)
     {
@@ -99,7 +111,12 @@ public class ExaminerVoice : MonoBehaviour
     public void Say(string key, float delay = 0f)
     {
         if (!GameSession.Voice || GameSession.French || keys == null) return;
-        if (delay > 0f) { pending = key; pendingAt = Time.time + delay; return; }
+        if (delay > 0f)
+        {
+            queue.Add((key, Time.time + delay));
+            queue.Sort((a, b) => a.at.CompareTo(b.at));
+            return;
+        }
         int i = System.Array.IndexOf(keys, key);
         if (i < 0 || clips == null || i >= clips.Length || clips[i] == null) return;
         source.Stop();

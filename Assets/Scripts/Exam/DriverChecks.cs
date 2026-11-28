@@ -117,6 +117,7 @@ public class DriverChecks : MonoBehaviour
 
     void OnReminder(string text)
     {
+        ExaminerVoice.Line("shoulder");
         runner.AddNote(text);
         DriverHud.Hint(GameSession.T(text, "Rappel : regardez par-dessus l'épaule avant de tourner"), 4f);
     }

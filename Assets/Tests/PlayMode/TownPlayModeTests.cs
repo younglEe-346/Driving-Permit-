@@ -2869,5 +2869,53 @@ namespace DrivingPermit.Tests
             }
             finally { if (wipers.On) wipers.Toggle(); weather.ApplyNow(false); cam.Select(CameraFollow.View.Chase); }
         }
+
+        [UnityTest]
+        public IEnumerator Clicking_a_fault_dot_replays_that_moment()
+        {
+            var replay = Object.FindFirstObjectByType<FaultReplay>();
+            var map = Object.FindFirstObjectByType<FaultMapView>();
+            Assert.IsNotNull(replay, "FaultReplay");
+            yield return Place(new Vector3(2f, 0.7f, -130f), 0f);
+            yield return Drive(40f, 4f);
+            var rule = new ScriptedRule();
+            runner.Register(rule);
+            Vector3 at = car.Position;
+            rule.Emit(new Fault("Speed limit", Severity.Minor, runner.Elapsed, at, "test fault for the replay"));
+            yield return Drive(40f, 2.5f);
+            runner.Finish();
+            for (int i = 0; i < 3; i++) yield return null;
+            Assert.Greater(replay.Samples, 40, "the path was recorded");
+            Assert.AreEqual(1, map.MarkerCount);
+            map.ClickMarker(0);
+            Assert.IsTrue(replay.Playing, "click: the replay plays");
+            float t0 = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - t0 < 5.1f) yield return null;      // to the fault moment (5 s before it)
+            Debug.Log($"[Test] replay: ghost {Vector3.Distance(replay.GhostPosition, at):0.0} m from the fault");
+            Assert.Less(Vector3.Distance(replay.GhostPosition, at), 6f, "the ghost is where the fault happened");
+            SaveHudScreenshot("80_fault_replay.png");
+            map.ClickMarker(0);
+            Assert.IsFalse(replay.Playing, "click again: back to the map");
+        }
+
+        [UnityTest]
+        public IEnumerator Left_door_mirror_shows_in_the_drivers_seat()
+        {
+            var views = Object.FindFirstObjectByType<RearViews>();
+            yield return Place(new Vector3(2f, 0.7f, -100f), 0f);
+            var cam = Camera.main.GetComponent<CameraFollow>();
+            cam.Select(CameraFollow.View.Chase);
+            yield return Frames(0.3f);
+            Assert.IsFalse(views.LeftMirrorShown, "not in the chase view");
+            cam.Select(CameraFollow.View.Driver);
+            yield return Frames(0.5f);
+            try
+            {
+                Assert.IsTrue(views.LeftMirrorShown, "driver's seat: door mirror");
+                Assert.IsNotNull(views.LeftMirrorCamera.targetTexture);
+                SaveHudScreenshot("81_left_door_mirror.png");
+            }
+            finally { cam.Select(CameraFollow.View.Chase); }
+        }
 }
 }

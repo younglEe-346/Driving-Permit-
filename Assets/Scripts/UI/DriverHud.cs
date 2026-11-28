@@ -49,6 +49,10 @@ public class DriverHud : MonoBehaviour
         hintGo.SetActive(false);
     }
 
+    ExamRunner runner;
+
+    void Start() => runner = FindFirstObjectByType<ExamRunner>();
+
     void OnDestroy() { if (Instance == this) Instance = null; }
 
     TextMeshProUGUI MakeText(string n, Vector2 aMin, Vector2 aMax, Vector2 pos, Vector2 size, float fontSize, TextAlignmentOptions align, Transform parent = null)
@@ -107,7 +111,7 @@ public class DriverHud : MonoBehaviour
     void Update()
     {
         if (panel == null) return;
-        bool menu = GameMenu.AnyOpen;
+        bool menu = GameMenu.AnyOpen || (runner != null && runner.IsFinished);   // not over the report
         panel.enabled = !menu;
         if (!menu)
         {

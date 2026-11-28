@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using DrivingPermit.Rules;
 using TMPro;
@@ -19,6 +20,13 @@ public class FaultMapView : MonoBehaviour
     [SerializeField] Color seriousColor = new Color(1f, 0.25f, 0.25f);
 
     RenderTexture texture;
+
+    /// <summary>A fault dot was clicked (0-based index in the report's fault list).</summary>
+    public event Action<int> MarkerClicked;
+    public RawImage Image => image;
+    public int MarkerCount => markers.Count;
+    /// <summary>Same as clicking dot <paramref name="index"/> (tests).</summary>
+    public void ClickMarker(int index) => MarkerClicked?.Invoke(index);
     readonly List<GameObject> markers = new List<GameObject>();
 
     void Awake()
@@ -65,6 +73,9 @@ public class FaultMapView : MonoBehaviour
         rt.sizeDelta = new Vector2(markerSize, markerSize);
         rt.anchoredPosition = Vector2.zero;
         go.GetComponent<Image>().color = color;
+        int index = number - 1;
+        var button = go.AddComponent<Button>();
+        button.onClick.AddListener(() => MarkerClicked?.Invoke(index));
 
         var label = new GameObject("Number", typeof(RectTransform), typeof(TextMeshProUGUI));
         var lrt = (RectTransform)label.transform;
@@ -78,6 +89,7 @@ public class FaultMapView : MonoBehaviour
         tmp.color = Color.black;
         tmp.alignment = TextAlignmentOptions.Center;
         tmp.fontStyle = FontStyles.Bold;
+        tmp.raycastTarget = false;
         return go;
     }
 }

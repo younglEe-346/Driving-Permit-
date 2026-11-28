@@ -49,6 +49,7 @@ public class PoliceDispatcher : MonoBehaviour
         if (!AmbulanceDispatcher.FindLaneBehind(network, player, spawnBehind, out int lane, out float s)) return false;
         current = Instantiate(prefab, transform);
         current.name = "Police car";
+        ExaminerVoice.Line("police", 1f);
         current.Init(network, lane, s, random.Next(), startSpeed: 12f);
         offenceKmh = kmh;
         offenceLimit = limit;

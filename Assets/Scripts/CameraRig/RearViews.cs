@@ -7,6 +7,7 @@ using UnityEngine.UI;
 ///   Reverse camera - appears in the middle of the screen while you reverse (any view), with
 ///                    coloured guide lines and parking-sensor beeps that speed up as you get close;
 ///   Mirror         - a rear-view mirror strip at the top of the screen in the driver's seat.
+///   Left mirror    - the driver's door mirror, low resolution, drawn every third frame.
 /// Each one is a cheap camera (no shadows, no post-processing, small texture) that only renders
 /// while its picture is on screen.
 /// </summary>
@@ -32,8 +33,10 @@ public class RearViews : MonoBehaviour
     [SerializeField] AudioSource beeper;
     [SerializeField] float sensorRange = 2.5f;
 
-    Camera reverseCam, mirrorCam;
-    RenderTexture reverseRt, mirrorRt;
+    Camera reverseCam, mirrorCam, wingCam;
+    RenderTexture reverseRt, mirrorRt, wingRt;
+    GameObject wingPanel;
+    RawImage wingImage;
     float rearZ = -2.2f, halfWidth = 0.9f, roofY = 1.4f;
     float reverseTimer, beepTimer;
     Vector2 toastHome;
@@ -44,6 +47,8 @@ public class RearViews : MonoBehaviour
     public float RearDistance { get; private set; } = -1f;
     public bool ReverseShown => reversePanel != null && reversePanel.activeSelf;
     public bool MirrorShown => mirrorPanel != null && mirrorPanel.activeSelf;
+    public bool LeftMirrorShown => wingPanel != null && wingPanel.activeSelf;
+    public Camera LeftMirrorCamera => wingCam;
     /// <summary>Force the reverse camera on (tests and the self-test tour).</summary>
     public bool ForceReverse { get; set; }
 
@@ -54,6 +59,9 @@ public class RearViews : MonoBehaviour
         if (!ok) { enabled = false; return; }
         reverseCam = MakeCamera("Reverse camera", 70f);
         mirrorCam = MakeCamera("Mirror camera", 38f);
+        wingCam = MakeCamera("Left mirror camera", 42f);
+        wingCam.farClipPlane = 90f;
+        BuildWingPanel();
         if (toastCard != null) toastHome = toastCard.anchoredPosition;
         if (beeper != null && beeper.clip == null) beeper.clip = MakeBeep();
         Show(reversePanel, false);
@@ -64,6 +72,33 @@ public class RearViews : MonoBehaviour
     {
         if (reverseRt != null) reverseRt.Release();
         if (mirrorRt != null) mirrorRt.Release();
+        if (wingRt != null) wingRt.Release();
+    }
+
+    /// <summary>The door mirror's picture: left side of the screen, under the help card.</summary>
+    void BuildWingPanel()
+    {
+        if (mirrorPanel == null) return;
+        Transform parent = mirrorPanel.transform.parent;
+        wingPanel = new GameObject("Left mirror", typeof(RectTransform));
+        var r = (RectTransform)wingPanel.transform;
+        r.SetParent(parent, false);
+        r.SetSiblingIndex(mirrorPanel.transform.GetSiblingIndex());
+        r.anchorMin = r.anchorMax = Vector2.zero;
+        r.pivot = Vector2.zero;
+        r.anchoredPosition = new Vector2(24f, 350f);
+        r.sizeDelta = new Vector2(300f, 160f);
+        var frame = wingPanel.AddComponent<Image>();
+        frame.color = new Color(0.05f, 0.06f, 0.08f, 1f);
+        frame.raycastTarget = false;
+        var glass = new GameObject("Glass", typeof(RectTransform));
+        var g = (RectTransform)glass.transform;
+        g.SetParent(r, false);
+        g.anchorMin = Vector2.zero; g.anchorMax = Vector2.one;
+        g.offsetMin = new Vector2(7f, 7f); g.offsetMax = new Vector2(-7f, -7f);
+        wingImage = glass.AddComponent<RawImage>();
+        wingImage.raycastTarget = false;
+        wingPanel.SetActive(false);
     }
 
     static Camera MakeCamera(string camName, float fov)
@@ -141,10 +176,13 @@ public class RearViews : MonoBehaviour
         Show(reversePanel, showReverse);
         PlaceReverse(cameraFollow.Current != CameraFollow.View.Chase);
         Show(mirrorPanel, showMirror);
+        bool showWing = showMirror && switcher.Index != 2 && !GameMenu.AnyOpen;       // the bike has no door mirror
+        Show(wingPanel, showWing);
         MoveToast(showMirror);
 
         reverseCam.enabled = showReverse;
         mirrorCam.enabled = showMirror;
+        wingCam.enabled = showWing && (Time.frameCount % 3 == 0 || wingRt == null);   // low cost: every third frame
         int scale = graphics != null && graphics.Tier == DrivingPermit.Rules.GraphicsTier.Low ? 2 : 1;
         Transform t = body.transform;
         if (showReverse)
@@ -161,6 +199,15 @@ public class RearViews : MonoBehaviour
             float h = Mathf.Max(roofY + 0.12f, t.InverseTransformPoint(eye.position).y);
             Vector3 pos = t.TransformPoint(new Vector3(0f, h, rearZ + 0.25f));
             mirrorCam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(-t.forward, t.up) * Quaternion.Euler(3f, 0f, 0f));
+        }
+        if (showWing)
+        {
+            Prepare(wingCam, ref wingRt, wingImage, 288 / scale, 152 / scale, true);
+            // on the driver's door, just ahead of the eye, looking back along the side of the car
+            Transform eye = switcher.Current.driverEye;
+            Vector3 local = t.InverseTransformPoint(eye.position);
+            Vector3 pos = t.TransformPoint(new Vector3(-halfWidth - 0.12f, local.y - 0.12f, local.z + 0.55f));
+            wingCam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(-t.forward, t.up) * Quaternion.Euler(4f, 9f, 0f));
         }
         Sensor(showReverse && reversing);
     }

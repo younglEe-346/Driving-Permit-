@@ -65,6 +65,18 @@ public class AutoplayTour : MonoBehaviour
             weather.ApplyNow(true);
             yield return Measure(6f, "rain");
             yield return Shot("07_rain");
+            var wipers = FindFirstObjectByType<Wipers>();
+            if (cam != null && wipers != null)
+            {
+                cam.Select(CameraFollow.View.Driver);
+                yield return Real(3f);
+                yield return Shot("07b_rain_cockpit_drops");
+                wipers.Toggle();
+                yield return Measure(3f, "rain cockpit wipers");
+                yield return Shot("07c_rain_cockpit_wipers");
+                wipers.Toggle();
+                cam.Select(CameraFollow.View.Chase);
+            }
             weather.ApplyNow(false);
         }
 
@@ -108,6 +120,19 @@ public class AutoplayTour : MonoBehaviour
                 yield return Real(3f);
                 yield return Report("after Bike courier");
                 yield return Shot("12_mission_started");
+                menu = FindFirstObjectByType<GameMenu>();
+                if (menu != null)
+                {
+                    menu.ShowMain(false);
+                    yield return Real(0.3f);
+                    yield return Click("Missions");
+                    yield return Real(0.3f);
+                    yield return Click("4. Hill start");
+                    yield return Real(3f);
+                    yield return Report("after Hill start");
+                    yield return Measure(3f, "test ground");
+                    yield return Shot("13_hill_mission");
+                }
             }
         }
 

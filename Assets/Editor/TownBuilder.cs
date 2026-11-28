@@ -1576,6 +1576,8 @@ public static partial class TownBuilder
             $"{K("V")}  vehicle (when stopped){col}{K("Tab")}  camera view\n" +
             $"{K("Right mouse")}  look around{col}{K("Esc")}  menu\n" +
             $"{K("N")}  radio{col}{K("F11")}  rain on / off\n" +
+            $"{K("B")}  belt    {K("G")}  hazards{col}{K("K")}  wipers\n" +
+            $"{K("E / Q")}  gear up / down{col}{K("L Shift")}  clutch (manual)\n" +
             H("EXAM") + "\n" +
             $"{K("Enter")}  finish{col}{K("R")}  restart\n" +
             $"Parking: reverse into the coned bay, stop, {K("Space")}\n" +

@@ -22,6 +22,16 @@ public static partial class TownBuilder
 
         var checks = gameGo.AddComponent<DriverChecks>();
         Set(checks, "runner", exam.Runner);
+        var faultMap = canvasRt.GetComponentInChildren<FaultMapView>(true);
+        if (faultMap != null)
+        {
+            var replay = faultMap.gameObject.AddComponent<FaultReplay>();
+            Set(replay, "runner", exam.Runner);
+            Set(replay, "car", car.State);
+            Set(replay, "switcher", car.Root.GetComponent<VehicleSwitcher>());
+            Set(replay, "map", faultMap);
+            Set(replay, "font", HudStyle.SemiBold);
+        }
         Set(checks, "input", car.Input);
         Set(checks, "car", car.State);
         Set(checks, "sensor", car.Sensor);

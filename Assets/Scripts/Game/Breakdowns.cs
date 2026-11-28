@@ -83,6 +83,7 @@ public class Breakdowns : MonoBehaviour
         origSide = flat.sidewaysFriction;
         origFwd = flat.forwardFriction;
         flat.radius = origRadius * 0.86f;
+        ExaminerVoice.Line("flat_tyre", 0.6f);
         var s = origSide; s.stiffness *= 0.55f; flat.sidewaysFriction = s;
         var f = origFwd; f.stiffness *= 0.7f; flat.forwardFriction = f;
         usedInExam = true;
