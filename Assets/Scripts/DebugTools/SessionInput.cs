@@ -12,7 +12,8 @@ public class SessionInput : MonoBehaviour
     [SerializeField] string mapName = "Session";
 
     InputActionMap map;
-    InputAction timeSkip, graphics, vehicle, cameraView, help, finish, restart, fps30, fps144, fpsFree, resetTrip, teleport, parkPose;
+    InputAction timeSkip, graphics, vehicle, cameraView, help, finish, restart, fps30, fps144, fpsFree, resetTrip, teleport, parkPose,
+        lookMouse, lookHold, lookStick, pause, radio, weather;
 
     public event Action FinishPressed;
     public event Action RestartPressed;
@@ -33,6 +34,17 @@ public class SessionInput : MonoBehaviour
     public event Action CameraPressed;
     /// <summary>F10: open / fold the controls card.</summary>
     public event Action HelpPressed;
+    /// <summary>Esc / P: open or close the pause menu.</summary>
+    public event Action PausePressed;
+    /// <summary>N: next radio station (or radio off).</summary>
+    public event Action RadioPressed;
+    /// <summary>F11: next weather (clear, rain).</summary>
+    public event Action WeatherPressed;
+
+    /// <summary>Mouse movement this frame while the right mouse button is held (pixels), else zero.</summary>
+    public Vector2 MouseLook => lookHold != null && lookHold.IsPressed() && lookMouse != null ? lookMouse.ReadValue<Vector2>() : Vector2.zero;
+    /// <summary>Gamepad right stick (-1..1).</summary>
+    public Vector2 StickLook => lookStick != null ? lookStick.ReadValue<Vector2>() : Vector2.zero;
 
     void Awake()
     {
@@ -57,6 +69,12 @@ public class SessionInput : MonoBehaviour
         vehicle = Require("SwitchVehicle");
         cameraView = Require("CameraView");
         help = Require("Help");
+        lookMouse = Require("LookMouse");
+        lookHold = Require("LookHold");
+        lookStick = Require("LookStick");
+        pause = Require("Pause");
+        radio = Require("Radio");
+        weather = Require("Weather");
     }
 
     InputAction Require(string actionName)
@@ -86,6 +104,9 @@ public class SessionInput : MonoBehaviour
         vehicle.performed += OnVehicle;
         cameraView.performed += OnCamera;
         help.performed += OnHelp;
+        pause.performed += OnPause;
+        radio.performed += OnRadio;
+        weather.performed += OnWeather;
         map.Enable();
     }
 
@@ -106,6 +127,9 @@ public class SessionInput : MonoBehaviour
         vehicle.performed -= OnVehicle;
         cameraView.performed -= OnCamera;
         help.performed -= OnHelp;
+        pause.performed -= OnPause;
+        radio.performed -= OnRadio;
+        weather.performed -= OnWeather;
     }
 
     void OnFinish(InputAction.CallbackContext _) => FinishPressed?.Invoke();
@@ -119,6 +143,9 @@ public class SessionInput : MonoBehaviour
     void OnVehicle(InputAction.CallbackContext _) => VehiclePressed?.Invoke();
     void OnCamera(InputAction.CallbackContext _) => CameraPressed?.Invoke();
     void OnHelp(InputAction.CallbackContext _) => HelpPressed?.Invoke();
+    void OnPause(InputAction.CallbackContext _) => PausePressed?.Invoke();
+    void OnRadio(InputAction.CallbackContext _) => RadioPressed?.Invoke();
+    void OnWeather(InputAction.CallbackContext _) => WeatherPressed?.Invoke();
 
     void OnTeleport(InputAction.CallbackContext ctx)
     {

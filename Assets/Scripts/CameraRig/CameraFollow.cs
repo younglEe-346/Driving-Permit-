@@ -8,6 +8,9 @@ using UnityEngine;
 ///   Front  - on the bonnet / nose, looking ahead.
 /// Driver and Front are rigidly attached to anchors the current vehicle provides, so the cockpit
 /// never shakes against the camera; only the horizon is softened (pitch and roll are damped).
+/// Free look: hold the right mouse button and move the mouse (or push the gamepad right stick)
+/// to look around; the view drifts back to the front after a short idle time.
+/// The chase view widens a little with speed, so going fast feels fast.
 /// All smoothing is exponential, which gives the same result at 30 and 144 fps.
 /// </summary>
 [RequireComponent(typeof(Camera))]
@@ -35,6 +38,21 @@ public class CameraFollow : MonoBehaviour
     [Tooltip("The driver glances into the turn: degrees of head yaw per degree/second of turning.")]
     [SerializeField] float lookIntoTurn = 0.12f;
     [SerializeField] float maxLookIntoTurn = 12f;
+    [Header("Free look")]
+    [Tooltip("Degrees per pixel of mouse movement (right button held).")]
+    [SerializeField] float mouseSensitivity = 0.18f;
+    [Tooltip("Degrees per second at full right-stick deflection.")]
+    [SerializeField] float stickRate = 140f;
+    [SerializeField] float cockpitMaxYaw = 120f;
+    [SerializeField] float cockpitMaxPitch = 60f;
+    [Tooltip("Chase view: how far the camera may swing up (look down) and down (look up).")]
+    [SerializeField] float chaseMaxDown = 35f, chaseMaxUp = 12f;
+    [Tooltip("Seconds without look input before the view drifts back to the front.")]
+    [SerializeField] float lookReturnDelay = 1.5f;
+    [SerializeField] float lookReturnRate = 3f;
+    [Header("Speed feel (chase view)")]
+    [SerializeField] float speedFovFrom = 30f, speedFovTo = 120f;
+    [SerializeField] float speedFovExtra = 10f;
 
     Camera cam;
     Rigidbody targetBody;
@@ -45,9 +63,14 @@ public class CameraFollow : MonoBehaviour
     Quaternion smoothedTilt = Quaternion.identity;
     Quaternion chaseLook = Quaternion.identity;
     float headYaw, chaseRoll;
+    float lookYaw, lookPitch, lookIdle, fovNow;
     VehicleDrive leaner;
 
     public View Current => view;
+    /// <summary>Free-look angles now (degrees; pitch positive = looking up).</summary>
+    public Vector2 Look => new Vector2(lookYaw, lookPitch);
+    /// <summary>Set the free look directly (tests and the self-test tour).</summary>
+    public void SetLook(float yaw, float pitch) { lookYaw = yaw; lookPitch = pitch; lookIdle = 0f; ClampLook(); }
     public Camera Camera => cam;
     /// <summary>Raised after the view changes (also when a new vehicle brings new anchors).</summary>
     public event Action<View> ViewChanged;
@@ -107,6 +130,8 @@ public class CameraFollow : MonoBehaviour
         if (v != View.Chase && AnchorFor(v) == null) v = View.Chase;
         view = v;
         cam.fieldOfView = v == View.Driver ? driverFov : v == View.Front ? frontFov : chaseFov;
+        fovNow = cam.fieldOfView;
+        if (snap) { lookYaw = 0f; lookPitch = 0f; lookIdle = 0f; }
         cam.nearClipPlane = v == View.Chase ? chaseNear : cockpitNear;
         if (snap && v != View.Chase)
         {
@@ -128,8 +153,47 @@ public class CameraFollow : MonoBehaviour
     void LateUpdate()
     {
         float dt = Time.deltaTime;
+        FreeLook(dt);
         if (view == View.Chase) Chase(dt);
         else Mounted(AnchorFor(view), dt);
+    }
+
+    void FreeLook(float dt)
+    {
+        Vector2 d = Vector2.zero;
+        if (session != null)
+            d = session.MouseLook * mouseSensitivity + session.StickLook * (stickRate * dt);
+        if (d.sqrMagnitude > 1e-6f)
+        {
+            lookYaw += d.x;
+            lookPitch += d.y;
+            lookIdle = 0f;
+        }
+        else
+        {
+            lookIdle += dt;
+            if (lookIdle > lookReturnDelay)
+            {
+                float k = Mathf.Exp(-lookReturnRate * dt);
+                lookYaw *= k;
+                lookPitch *= k;
+            }
+        }
+        ClampLook();
+    }
+
+    void ClampLook()
+    {
+        if (view == View.Chase)
+        {
+            lookYaw = Mathf.Repeat(lookYaw + 180f, 360f) - 180f;
+            lookPitch = Mathf.Clamp(lookPitch, -chaseMaxDown, chaseMaxUp);
+        }
+        else
+        {
+            lookYaw = Mathf.Clamp(lookYaw, -cockpitMaxYaw, cockpitMaxYaw);
+            lookPitch = Mathf.Clamp(lookPitch, -cockpitMaxPitch, cockpitMaxPitch);
+        }
     }
 
     void Chase(float dt)
@@ -137,13 +201,21 @@ public class CameraFollow : MonoBehaviour
         float posT = 1f - Mathf.Exp(-positionSmooth * dt);
         float rotT = 1f - Mathf.Exp(-rotationSmooth * dt);
 
-        Quaternion yaw = Quaternion.Euler(0f, target.eulerAngles.y, 0f);
-        Vector3 wantedPos = target.position + yaw * offset;
-        transform.position = Vector3.Lerp(transform.position, wantedPos, posT);
+        // free look orbits the camera around the vehicle (looking down = camera higher)
+        Quaternion yaw = Quaternion.Euler(0f, target.eulerAngles.y + lookYaw, 0f);
+        Vector3 wantedPos = target.position + yaw * (Quaternion.Euler(-lookPitch, 0f, 0f) * offset);
+        bool looking = lookIdle < lookReturnDelay && (Mathf.Abs(lookYaw) > 1f || Mathf.Abs(lookPitch) > 1f);
+        transform.position = Vector3.Lerp(transform.position, wantedPos, looking ? 1f - Mathf.Exp(-14f * dt) : posT);
+
+        // speed feel: a slightly wider view when going fast
+        float kmh = targetBody != null ? targetBody.linearVelocity.magnitude * 3.6f : 0f;
+        float wantedFov = chaseFov + speedFovExtra * Mathf.Clamp01((kmh - speedFovFrom) / (speedFovTo - speedFovFrom));
+        fovNow = Mathf.Lerp(fovNow, wantedFov, 1f - Mathf.Exp(-2f * dt));
+        cam.fieldOfView = fovNow;
 
         Vector3 lookAt = target.position + Vector3.up * lookHeight;
         Quaternion wantedRot = Quaternion.LookRotation(lookAt - transform.position);
-        chaseLook = Quaternion.Slerp(chaseLook, wantedRot, rotT);
+        chaseLook = Quaternion.Slerp(chaseLook, wantedRot, looking ? 1f - Mathf.Exp(-14f * dt) : rotT);
         // a leaning motorcycle: the view leans part of the way with it
         float wantedRoll = leaner != null ? leaner.LeanDegrees * chaseLeanFollow : 0f;
         chaseRoll = Mathf.Lerp(chaseRoll, wantedRoll, rotT);
@@ -171,6 +243,7 @@ public class CameraFollow : MonoBehaviour
             wantedYaw = Mathf.Clamp(targetBody.angularVelocity.y * Mathf.Rad2Deg * lookIntoTurn, -maxLookIntoTurn, maxLookIntoTurn);
         headYaw = Mathf.Lerp(headYaw, wantedYaw, 1f - Mathf.Exp(-3f * dt));
 
-        transform.SetPositionAndRotation(anchor.position, heading * smoothedTilt * Quaternion.Euler(0f, headYaw, 0f));
+        transform.SetPositionAndRotation(anchor.position, heading * smoothedTilt
+            * Quaternion.Euler(0f, headYaw + lookYaw, 0f) * Quaternion.Euler(-lookPitch, 0f, 0f));
     }
 }

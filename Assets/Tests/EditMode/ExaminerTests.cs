@@ -34,6 +34,7 @@ namespace DrivingPermit.Tests
             var rule = new RedLightRule();
             ex.Listen(rule);
             rule.LineCrossed(LightColor.Red, 1f, Snap.At(12.5f, 40f));
+            rule.Track(LightColor.Red, 3f, 40f, Snap.At(12.5f, 40f));   // nose well past the line: through on red
 
             Assert.AreEqual(1, ex.Faults.Count);
             Assert.AreEqual(RedLightRule.RuleName, ex.Faults[0].Rule);
@@ -48,6 +49,7 @@ namespace DrivingPermit.Tests
             ex.Listen(rule);
             ExamReport report = ex.Finish(60f);
             rule.LineCrossed(LightColor.Red, 1f, Snap.At(70f, 40f));
+            rule.Track(LightColor.Red, 3f, 40f, Snap.At(70f, 40f));
             Assert.AreEqual(0, report.Faults.Count);
             Assert.IsTrue(report.Decision.Passed);
         }

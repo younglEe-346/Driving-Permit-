@@ -1275,7 +1275,7 @@ public static partial class TownBuilder
         var helpGo = new GameObject("Controls", typeof(RectTransform));
         var helpRt = (RectTransform)helpGo.transform;
         helpRt.SetParent(widgets, false);
-        Place(helpRt, TL, TL, new Vector2(24f, -92f), new Vector2(540f, 352f));
+        Place(helpRt, TL, TL, new Vector2(24f, -92f), new Vector2(540f, 380f));
         HudStyle.Panel(helpGo, HudStyle.PanelColor);
         TextMeshProUGUI helpText = Label(helpRt, "Help", Vector2.zero, Vector2.one, new Vector2(22f, 14f), new Vector2(-22f, -14f),
                                          HudStyle.Regular, 18f, TextAlignmentOptions.TopLeft, HudStyle.TextDim, HelpText());
@@ -1425,8 +1425,102 @@ public static partial class TownBuilder
         Set(nameDisplay, "label", vehicleName);
         Set(nameDisplay, "cameraFollow", Camera.main.GetComponent<CameraFollow>());
 
+        BuildRearViews(hud, widgets, car, world, switcher, toast.transform.parent as RectTransform);
+
         MinimapBuilder.Build(widgets, car.State, world.Graphics, minimapLayer,
                              (1 << zonesLayer) | (1 << 5) | (1 << wheelsLayer));
+    }
+
+    // ---- the reverse camera (middle of the screen while reversing) and the rear-view mirror
+    // (top-centre strip in the driver's seat). RearViews switches them and owns their cameras.
+    static void BuildRearViews(GameObject hud, RectTransform widgets, CarRig car, WorldRig world, VehicleSwitcher switcher, RectTransform toastCard)
+    {
+        Vector2 BC = new Vector2(0.5f, 0f), TC = new Vector2(0.5f, 1f);
+
+        var revGo = new GameObject("Rear camera", typeof(RectTransform));
+        var rev = (RectTransform)revGo.transform;
+        rev.SetParent(widgets, false);
+        Place(rev, BC, BC, new Vector2(0f, 236f), new Vector2(544f, 330f));
+        HudStyle.Panel(revGo, HudStyle.PanelColor);
+        var revImgGo = new GameObject("Picture", typeof(RectTransform), typeof(RawImage));
+        var revImgRt = (RectTransform)revImgGo.transform;
+        revImgRt.SetParent(rev, false);
+        revImgRt.anchorMin = Vector2.zero;
+        revImgRt.anchorMax = Vector2.one;
+        revImgRt.offsetMin = new Vector2(8f, 8f);
+        revImgRt.offsetMax = new Vector2(-8f, -8f);
+        var revImg = revImgGo.GetComponent<RawImage>();
+        revImg.raycastTarget = false;
+        // guide lines: where the back of the vehicle will be (red close, yellow, green further)
+        var lines = new System.Collections.Generic.List<Graphic>();
+        void Line(Vector2 a, Vector2 b, Color c, float width)
+        {
+            var go = new GameObject("Guide", typeof(RectTransform), typeof(Image));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(revImgRt, false);
+            Vector2 mid = (a + b) * 0.5f, d = b - a;
+            Place(rt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), mid, new Vector2(d.magnitude, width));
+            rt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
+            var img = go.GetComponent<Image>();
+            img.color = c;
+            img.raycastTarget = false;
+            lines.Add(img);
+        }
+        Color red = new Color(1f, 0.25f, 0.2f, 0.85f), amber = new Color(1f, 0.82f, 0.2f, 0.8f), green = new Color(0.35f, 1f, 0.45f, 0.75f);
+        // the two sides, in three coloured lengths, narrowing into the distance
+        Vector2[] L = { new Vector2(-190f, -157f), new Vector2(-160f, -80f), new Vector2(-132f, -10f), new Vector2(-108f, 50f) };
+        Color[] band = { red, amber, green };
+        for (int i = 0; i < 3; i++)
+        {
+            Line(L[i], L[i + 1], band[i], 5f);
+            Line(new Vector2(-L[i].x, L[i].y), new Vector2(-L[i + 1].x, L[i + 1].y), band[i], 5f);
+            Line(new Vector2(L[i + 1].x, L[i + 1].y), new Vector2(L[i + 1].x + 34f, L[i + 1].y), band[i], 4f);
+            Line(new Vector2(-L[i + 1].x, L[i + 1].y), new Vector2(-L[i + 1].x - 34f, L[i + 1].y), band[i], 4f);
+        }
+        TextMeshProUGUI dist = Label(rev, "Rear distance", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(18f, -50f), new Vector2(-18f, -12f),
+                                     HudStyle.Bold, 26f, TextAlignmentOptions.MidlineLeft, Color.white, "REAR CAMERA");
+        dist.outlineWidth = 0.2f;
+        dist.outlineColor = new Color32(0, 0, 0, 200);
+
+        var mirGo = new GameObject("Mirror", typeof(RectTransform));
+        var mir = (RectTransform)mirGo.transform;
+        mir.SetParent(widgets, false);
+        Place(mir, TC, TC, new Vector2(0f, -24f), new Vector2(500f, 140f));
+        HudStyle.Panel(mirGo, new Color(0.02f, 0.02f, 0.03f, 0.95f));
+        var mirImgGo = new GameObject("Picture", typeof(RectTransform), typeof(RawImage));
+        var mirImgRt = (RectTransform)mirImgGo.transform;
+        mirImgRt.SetParent(mir, false);
+        mirImgRt.anchorMin = Vector2.zero;
+        mirImgRt.anchorMax = Vector2.one;
+        mirImgRt.offsetMin = new Vector2(10f, 10f);
+        mirImgRt.offsetMax = new Vector2(-10f, -10f);
+        var mirImg = mirImgGo.GetComponent<RawImage>();
+        mirImg.raycastTarget = false;
+
+        var beepGo = new GameObject("Parking beeper", typeof(AudioSource));
+        beepGo.transform.SetParent(hud.transform, false);
+        var beeper = beepGo.GetComponent<AudioSource>();
+        beeper.playOnAwake = false;
+        beeper.spatialBlend = 0f;
+        beeper.volume = 0.55f;
+
+        var views = hud.AddComponent<RearViews>();
+        Set(views, "switcher", switcher);
+        Set(views, "cameraFollow", Camera.main.GetComponent<CameraFollow>());
+        Set(views, "body", car.Root.GetComponent<Rigidbody>());
+        Set(views, "graphics", world.Graphics);
+        Set(views, "reversePanel", revGo);
+        Set(views, "reverseImage", revImg);
+        Set(views, "distanceLabel", dist);
+        var so = new SerializedObject(views);
+        var arr = so.FindProperty("guideLines");
+        arr.arraySize = lines.Count;
+        for (int i = 0; i < lines.Count; i++) arr.GetArrayElementAtIndex(i).objectReferenceValue = lines[i];
+        so.ApplyModifiedPropertiesWithoutUndo();
+        Set(views, "mirrorPanel", mirGo);
+        Set(views, "mirrorImage", mirImg);
+        Set(views, "toastCard", toastCard);
+        Set(views, "beeper", beeper);
     }
 
     static string HelpText()

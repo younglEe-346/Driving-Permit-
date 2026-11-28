@@ -540,6 +540,37 @@ namespace DrivingPermit.Tests
             Assert.AreEqual(Severity.Serious, First(RedLightRule.RuleName).Severity);
         }
 
+        float NoseZ() => car.GetComponentsInChildren<Collider>()
+                             .Where(c => c.enabled && !c.isTrigger && !(c is WheelCollider)).Max(c => c.bounds.max.z);
+
+        [UnityTest]
+        public IEnumerator Stopping_on_the_line_at_red_is_fine_and_a_little_over_it_is_minor()
+        {
+            Time.timeScale = 4f;
+            yield return Place(new Vector3(2f, 0.7f, -25f), 0f);
+            TrafficLight light = NorthboundLight();
+            TrafficLightLine line = Object.FindObjectsByType<TrafficLightLine>(FindObjectsSortMode.None).First(l => l.Light == light);
+            float lineZ = line.transform.position.z - 0.25f;
+            float guard = 0f;
+            while (!(light.Color == LightColor.Red && light.TimeInColor < 2f) && guard < 60f)
+            {
+                guard += Time.fixedDeltaTime;
+                yield return new WaitForFixedUpdate();
+            }
+            Assert.AreEqual(LightColor.Red, light.Color);
+            while (NoseZ() - lineZ < 0.3f) { Hold(8f); yield return new WaitForFixedUpdate(); }
+            Hold(0f);
+            yield return Simulate(2f);
+            Debug.Log($"[Test] red light: stopped with the nose {NoseZ() - lineZ:0.00} m over the line");
+            Assert.AreEqual(0, Count(RedLightRule.RuleName), "stopped on the line: no fault");
+            while (NoseZ() - lineZ < 1.2f) { Hold(5f); yield return new WaitForFixedUpdate(); }
+            Hold(0f);
+            yield return Simulate(2f);
+            Assert.AreEqual(LightColor.Red, light.Color);
+            Assert.AreEqual(1, Count(RedLightRule.RuleName));
+            Assert.AreEqual(Severity.Minor, First(RedLightRule.RuleName).Severity, "a little over the line: minor, not a fail");
+        }
+
         [UnityTest]
         public IEnumerator Entering_on_fresh_amber_close_to_the_line_is_allowed()
         {
@@ -2109,6 +2140,166 @@ namespace DrivingPermit.Tests
             {
                 gfx.SimulatedFrameSeconds = 0f;
                 QualitySettings.SetQualityLevel(startLevel, true);
+            }
+        }
+    
+        // ---------------------------------------------------------------- Round 3: camera, rear views, bike feel
+
+        static IEnumerator Frames(float seconds)
+        {
+            float end = Time.time + seconds;
+            while (Time.time < end) yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Free_look_turns_the_view_and_drifts_back_to_the_front()
+        {
+            yield return Place(new Vector3(2f, 0.9f, -110f), 0f);
+            var follow = Camera.main.GetComponent<CameraFollow>();
+            follow.Select(CameraFollow.View.Chase);
+            follow.SetLook(90f, 0f);
+            yield return Frames(0.6f);
+            Vector3 side = Camera.main.transform.position - car.transform.position;
+            float sideways = Vector3.Dot(side, car.transform.right);
+            Debug.Log($"[Test] free look: chase camera {sideways:0.0} m to the side while looking 90 deg");
+            Assert.Greater(Mathf.Abs(sideways), 4f, "the chase camera swings round the car");
+            yield return Frames(3.5f);
+            Assert.Less(follow.Look.magnitude, 6f, "no input: back to the front");
+
+            follow.Select(CameraFollow.View.Driver);
+            follow.SetLook(300f, -90f);
+            Assert.AreEqual(120f, follow.Look.x, 0.01f, "cockpit: head turns at most 120 deg");
+            Assert.AreEqual(-60f, follow.Look.y, 0.01f, "cockpit: looks down at most 60 deg");
+            yield return Frames(0.2f);
+            float yawToCar = Vector3.SignedAngle(Vector3.ProjectOnPlane(car.transform.forward, Vector3.up),
+                                                 Vector3.ProjectOnPlane(Camera.main.transform.forward, Vector3.up), Vector3.up);
+            Assert.Greater(yawToCar, 90f, "the driver looks out of the right window");
+            follow.SetLook(0f, 0f);
+            follow.Select(CameraFollow.View.Chase);
+        }
+
+        [UnityTest]
+        public IEnumerator Reverse_camera_and_mirror_show_behind_without_covering_the_hud()
+        {
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            GameObject wall = null;
+            try
+            {
+                yield return OnPadIn(0, new Vector3(3000f, 0.9f, 2500f));
+                controller.enabled = true;      // Place() took the wheel away
+                var views = Object.FindFirstObjectByType<RearViews>();
+                Assert.IsNotNull(views, "RearViews on the HUD");
+                Assert.IsFalse(views.ReverseShown, "not while stopped or going forward");
+                // a wall behind the car
+                wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                wall.name = "Test wall";
+                wall.transform.localScale = new Vector3(6f, 2f, 0.3f);
+                wall.transform.position = car.transform.position - car.transform.forward * 4.2f + Vector3.up * 0.5f;
+                wall.transform.rotation = car.transform.rotation;
+                yield return Simulate(0.2f);
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.S));
+                float first = -1f, last = -1f;
+                for (float t = 0f; t < 6f; t += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    if (views.RearDistance > 0f)
+                    {
+                        if (first < 0f) first = views.RearDistance;
+                        last = views.RearDistance;
+                        if (last < 0.6f) break;
+                    }
+                }
+                InputSystem.QueueStateEvent(kb, new KeyboardState(Key.Space));
+                yield return Simulate(0.3f);
+                Debug.Log($"[Test] reverse camera: sensor first {first:0.00} m, last {last:0.00} m");
+                Assert.IsTrue(views.ReverseShown, "reversing: the rear camera is on screen");
+                Assert.Greater(first, 0.8f, "the sensor sees the wall from far");
+                Assert.Less(last, first, "and counts down as the car backs up");
+                yield return null;
+                SaveHudScreenshot("60_reverse_camera.png");
+
+                var follow = Camera.main.GetComponent<CameraFollow>();
+                follow.Select(CameraFollow.View.Driver);
+                views.ForceReverse = true;
+                yield return Frames(0.3f);
+                Assert.IsTrue(views.MirrorShown, "in the seat: mirror on screen");
+                TMPro.TextMeshProUGUI toast = HudLabel("Fault toast");
+                toast.color = new Color(1f, 0.3f, 0.3f);
+                toast.text = "SERIOUS FAULT - Pedestrian\n<size=70%>Drove onto the zebra crossing while a pedestrian was on it</size>";
+                Object.FindFirstObjectByType<VehicleNameDisplay>().enabled = false;
+                HudLabel("Vehicle name").text = "Now driving: MOTORCYCLE   <size=70%>(V to change)</size>";
+                var all = HudPanels.Concat(new[] { "Rear camera", "Mirror" }).ToArray();
+                foreach (var (w, h) in new[] { (1920, 1080), (1280, 720), (1024, 768), (2560, 1080) })
+                    yield return LayOutAt(w, h, canvas =>
+                    {
+                        var panels = VisiblePanels(canvas, all);
+                        Assert.IsTrue(panels.Any(p => p.name == "Rear camera") && panels.Any(p => p.name == "Mirror"), "both rear views shown");
+                        AssertNoOverlap(panels, ((RectTransform)canvas.transform).rect, $"{w}x{h}, reverse camera + mirror");
+                    });
+                SaveHudScreenshot("61_mirror_and_reverse_driver_view.png");
+                views.ForceReverse = false;
+                toast.text = "";
+                follow.Select(CameraFollow.View.Chase);
+                yield return Frames(2f);
+                Assert.IsFalse(views.MirrorShown, "chase view: no mirror");
+                Assert.IsFalse(views.ReverseShown, "stopped reversing: the rear camera goes away");
+            }
+            finally
+            {
+                if (wall != null) Object.Destroy(wall);
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Motorcycle_turns_tight_at_walking_pace_switches_lean_quickly_and_holds_its_line()
+        {
+            Keyboard kb = VirtualKeyboard(out InputSettings previous);
+            try
+            {
+                yield return OnPadIn(2, new Vector3(3000f, 0.9f, 2500f));
+                var bike = (BikeController)Switcher().Drive;
+
+                // walking-pace U-turn: full right bar, throttle feathered to about 6 km/h
+                var radii = new List<float>();
+                for (float t = 0f; t < 8f; t += Time.fixedDeltaTime)
+                {
+                    bool gas = car.SpeedKmh < 6f;
+                    InputSystem.QueueStateEvent(kb, gas ? new KeyboardState(Key.W, Key.D) : new KeyboardState(Key.D));
+                    yield return new WaitForFixedUpdate();
+                    float yaw = body.angularVelocity.y;
+                    if (t > 3f && yaw > 0.05f && car.SpeedKmh > 3f) radii.Add(car.SpeedKmh / 3.6f / yaw);
+                }
+                float uTurn = radii.Count > 0 ? radii.Average() : 99f;
+
+                // slalom at 40 km/h: full right, then full left; time from +20 deg lean to -20 deg
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+                yield return Simulate(1f);
+                yield return Accelerate(kb, 40f);
+                float maxSlip = 0f, tRight = -1f, tSwitch = -1f;
+                for (float t = 0f; t < 4f; t += Time.fixedDeltaTime)
+                {
+                    bool right = t < 1.6f;
+                    Key steer = right ? Key.D : Key.A;
+                    InputSystem.QueueStateEvent(kb, car.SpeedKmh < 40f ? new KeyboardState(Key.W, steer) : new KeyboardState(steer));
+                    yield return new WaitForFixedUpdate();
+                    maxSlip = Mathf.Max(maxSlip, Mathf.Abs(bike.SideSlip));
+                    if (!right && tRight < 0f && bike.LeanDegrees < 20f) tRight = t;
+                    if (tRight > 0f && tSwitch < 0f && bike.LeanDegrees < -20f) tSwitch = t - tRight;
+                }
+                InputSystem.QueueStateEvent(kb, new KeyboardState());
+                Debug.Log($"[Test] motorcycle feel: U-turn radius {uTurn:0.0} m at walking pace, lean switch +20 to -20 deg in {tSwitch:0.00} s, " +
+                          $"max side slip {maxSlip:0.00} m/s");
+                Assert.Less(uTurn, 4.5f, "turns round in a narrow street");
+                Assert.Greater(tSwitch, 0f, "switches from right to left lean");
+                Assert.Less(tSwitch, 1.0f, "and quickly");
+                Assert.Less(maxSlip, 0.8f, "the tyres hold the line (no sideways slide)");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(kb);
+                if (previous != null) InputSystem.settings = previous;
             }
         }
     }

@@ -12,6 +12,9 @@ using UnityEngine;
 ///   * the rider tucks in at speed and hangs into the turn a little; puts a foot down when stopped;
 ///   * most of the braking is on the front wheel, engine braking on the rear only, ABS on both
 ///     wheels, and the rear wheel's spin is held in check under throttle (traction control).
+///   * the tyres hold the line: the heading follows the path the front wheel draws, and the bike
+///     does not slide sideways like a car on ice (tracking and side-grip assists);
+///   * the keys are eased in, so a tap gives a small lean and holding gives a full one.
 /// A game bike that could fall over would make the exam a balancing game, so the physics body is
 /// kept upright by a roll stabiliser and only the model and rider lean.
 /// </summary>
@@ -82,6 +85,14 @@ public class BikeController : VehicleDrive
     [Tooltip("Axle to axle (m); 0 = measured from the wheel colliders.")]
     [SerializeField] float wheelbase = 0f;
 
+    [Header("Feel")]
+    [Tooltip("How fast the steering keys ease in / back to centre (per second).")]
+    [SerializeField] float steerRiseRate = 3.5f, steerReturnRate = 6f;
+    [Tooltip("How firmly the heading follows the front wheel's path (1/s). 0 = off.")]
+    [SerializeField] float trackingGain = 5f;
+    [Tooltip("How quickly a sideways slide is caught (1/s). 0 = off.")]
+    [SerializeField] float sideGrip = 3f;
+
     [Header("Balance")]
     [Tooltip("How hard the body is pulled back upright (1/s²).")]
     [SerializeField] float uprightStiffness = 120f;
@@ -108,7 +119,7 @@ public class BikeController : VehicleDrive
     float steerAngle, barAngle, lean, spinFront, spinRear, foot, pitch, accel, lastSpeed, tuck;
     Quaternion steerRest, frontRest, rearRest, legRest, riderRest;
     bool isBraking, isReversing, absActive;
-    float engineLoad, steerLimit, brakeEffort;
+    float engineLoad, steerLimit, brakeEffort, steerIn;
 
     public override bool IsBraking => isBraking;
     public override float BrakeEffort => brakeEffort;
@@ -126,6 +137,8 @@ public class BikeController : VehicleDrive
     /// <summary>Visual pitch, degrees (positive = nose down under braking).</summary>
     public float PitchDegrees => pitch;
     /// <summary>Physical roll of the body, degrees (the stabiliser keeps it near 0).</summary>
+    /// <summary>Sideways sliding speed, m/s (the side-grip assist keeps it small).</summary>
+    public float SideSlip => rb != null ? Vector3.Dot(rb.linearVelocity, rb.transform.right) : 0f;
     public float BodyRollDegrees => Mathf.DeltaAngle(0f, rb != null ? rb.rotation.eulerAngles.z : 0f);
 
     void Awake()
@@ -154,7 +167,7 @@ public class BikeController : VehicleDrive
     {
         if (rb == null) rb = GetComponentInParent<Rigidbody>();
         rb.centerOfMass = rb.transform.InverseTransformPoint(transform.TransformPoint(centerOfMass));
-        lean = pitch = accel = 0f;
+        lean = pitch = accel = steerIn = 0f;
         lastSpeed = 0f;
         leanModel?.Reset();
     }
@@ -165,6 +178,7 @@ public class BikeController : VehicleDrive
         Steer(forwardKmh);
         Pedals(forwardKmh);
         Balance();
+        Track(forwardKmh);
 
         // longitudinal acceleration, smoothed (for the fork dive / squat)
         float dt = Time.fixedDeltaTime;
@@ -178,7 +192,12 @@ public class BikeController : VehicleDrive
         float speedKmh = Mathf.Abs(forwardKmh);
         steerLimit = steering.MaxAngle(speedKmh);
         // reversing (pushing it back with the feet): just turn the bars
-        float input01 = Mathf.Clamp(input.Steer, -1f, 1f);
+        // keys ease in (a tap = a small lean) and come back to centre a bit faster
+        float raw = Mathf.Clamp(input.Steer, -1f, 1f);
+        float rate = Mathf.Abs(raw) > Mathf.Abs(steerIn) && Mathf.Sign(raw) == Mathf.Sign(steerIn) || steerIn == 0f
+                   ? steerRiseRate : steerReturnRate;
+        steerIn = Mathf.MoveTowards(steerIn, raw, rate * Time.fixedDeltaTime);
+        float input01 = steerIn;
         leanModel.Step(forwardKmh < -1f ? 0f : input01, speedKmh, Time.fixedDeltaTime);
         float wanted = forwardKmh < -1f ? input01 * maxSteerAngle : leanModel.Steer;
         steerAngle = Mathf.Clamp(wanted, -steerLimit, steerLimit);
@@ -224,6 +243,29 @@ public class BikeController : VehicleDrive
     }
 
     static float Slip(WheelCollider w) => w.GetGroundHit(out WheelHit hit) ? hit.forwardSlip : 0f;
+
+    /// <summary>
+    /// Tyres on a bike hold their line: the heading turns at the rate the front wheel's angle
+    /// gives (v·tan δ / L), and sideways sliding dies out quickly. Both only while both wheels
+    /// touch the road, so a jump or a kerb hit still feels free.
+    /// </summary>
+    void Track(float forwardKmh)
+    {
+        if (!frontWheel.isGrounded || !rearWheel.isGrounded) return;
+        float v = forwardKmh / MsToKmh;
+        if (Mathf.Abs(v) < 0.5f) return;
+        float wb = leanModel != null ? Vector3.Distance(frontWheel.transform.position, rearWheel.transform.position) : 1.4f;
+        float wantedYaw = v * Mathf.Tan(steerAngle * Mathf.Deg2Rad) / Mathf.Max(wb, 0.8f);
+        float yaw = Vector3.Dot(rb.angularVelocity, rb.transform.up);
+        float fade = Mathf.Clamp01((Mathf.Abs(v) - 0.5f) / 2f);
+        if (trackingGain > 0f)
+            rb.AddTorque(rb.transform.up * ((wantedYaw - yaw) * trackingGain * fade), ForceMode.Acceleration);
+        if (sideGrip > 0f)
+        {
+            float side = Vector3.Dot(rb.linearVelocity, rb.transform.right);
+            rb.AddForce(-rb.transform.right * (side * sideGrip * fade), ForceMode.Acceleration);
+        }
+    }
 
     /// <summary>Keep the physics body upright (it can never fall over).</summary>
     void Balance()
