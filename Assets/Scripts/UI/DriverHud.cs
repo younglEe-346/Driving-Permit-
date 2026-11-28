@@ -1,0 +1,112 @@
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+/// <summary>
+/// Small driver panel built at runtime (bottom left, above the speed): seatbelt, hazards, gear,
+/// engine, damage, wipers. Plus a hint line at the top middle for tips that come and go
+/// (start check, reminders, breakdown, police). Other scripts just call <see cref="Hint"/> and
+/// set the fields.
+/// </summary>
+public class DriverHud : MonoBehaviour
+{
+    [SerializeField] RectTransform canvasRoot;
+    [SerializeField] TMP_FontAsset font;
+    [SerializeField] Sprite panelSprite;
+
+    public static DriverHud Instance { get; private set; }
+
+    // what the panel shows (set by the systems each frame or on change)
+    public bool BeltOn, Hazards, Manual, EngineOff, WipersOn;
+    public string Gear = "D";
+    public float Damage01;
+
+    TextMeshProUGUI panel, hint;
+    Image hintBack;
+    float hintUntil;
+    string sticky;
+
+    void Awake()
+    {
+        Instance = this;
+        if (canvasRoot == null) { enabled = false; return; }
+        panel = MakeText("Driver panel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(24f, 210f), new Vector2(330f, 120f), 20f, TextAlignmentOptions.BottomLeft);
+        var hintGo = new GameObject("Hint", typeof(RectTransform));
+        hintGo.transform.SetParent(canvasRoot, false);
+        var hr = (RectTransform)hintGo.transform;
+        hr.anchorMin = hr.anchorMax = new Vector2(0.5f, 1f);
+        hr.pivot = new Vector2(0.5f, 1f);
+        hr.anchoredPosition = new Vector2(0f, -150f);
+        hr.sizeDelta = new Vector2(900f, 58f);
+        hintBack = hintGo.AddComponent<Image>();
+        hintBack.sprite = panelSprite;
+        hintBack.type = Image.Type.Sliced;
+        hintBack.color = new Color(0.04f, 0.06f, 0.09f, 0.8f);
+        hintBack.raycastTarget = false;
+        hint = MakeText("Hint text", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, 24f, TextAlignmentOptions.Center, hr);
+        hint.rectTransform.offsetMin = new Vector2(16f, 4f);
+        hint.rectTransform.offsetMax = new Vector2(-16f, -4f);
+        hintGo.SetActive(false);
+    }
+
+    void OnDestroy() { if (Instance == this) Instance = null; }
+
+    TextMeshProUGUI MakeText(string n, Vector2 aMin, Vector2 aMax, Vector2 pos, Vector2 size, float fontSize, TextAlignmentOptions align, Transform parent = null)
+    {
+        var go = new GameObject(n, typeof(RectTransform));
+        go.transform.SetParent(parent != null ? parent : canvasRoot, false);
+        var r = (RectTransform)go.transform;
+        r.anchorMin = aMin; r.anchorMax = aMax; r.pivot = Vector2.zero;
+        r.anchoredPosition = pos; r.sizeDelta = size;
+        var t = go.AddComponent<TextMeshProUGUI>();
+        if (font != null) t.font = font;
+        t.fontSize = fontSize;
+        t.alignment = align;
+        t.raycastTarget = false;
+        t.richText = true;
+        return t;
+    }
+
+    /// <summary>Show a tip for a few seconds (replaces the one shown).</summary>
+    public static void Hint(string text, float seconds = 5f)
+    {
+        if (Instance == null || Instance.hint == null) return;
+        Instance.hint.text = text;
+        Instance.hintUntil = Time.unscaledTime + seconds;
+        Instance.hintBack.gameObject.SetActive(true);
+    }
+
+    /// <summary>A tip that stays until cleared with null (the start check list).</summary>
+    public static void Sticky(string text)
+    {
+        if (Instance == null) return;
+        Instance.sticky = text;
+    }
+
+    public static string LastHint => Instance != null && Instance.hint != null ? Instance.hint.text : "";
+
+    void Update()
+    {
+        if (panel == null) return;
+        bool menu = GameMenu.AnyOpen;
+        panel.enabled = !menu;
+        if (!menu)
+        {
+            string g = Manual ? $"GEAR <b>{Gear}</b>" : "AUTO";
+            string s = (BeltOn ? "<color=#5be57a>BELT ON</color>" : "<color=#ff5555>BELT OFF (B)</color>") + "   " + g;
+            if (EngineOff) s += "\n<color=#ff5555>" + GameSession.T("ENGINE STALLED: press the clutch", "CALÉ : appuyez sur l'embrayage") + "</color>";
+            if (Hazards) s += "\n<color=#ffa020>" + GameSession.T("HAZARDS ON", "WARNINGS") + "</color>";
+            if (WipersOn) s += "\n" + GameSession.T("WIPERS", "ESSUIE-GLACES");
+            if (Damage01 > 0.02f)
+            {
+                string col = Damage01 > 0.6f ? "#ff5555" : Damage01 > 0.3f ? "#ffc733" : "#c8d2dc";
+                s += $"\n<color={col}>" + GameSession.T("DAMAGE", "DÉGÂTS") + $" {Damage01 * 100f:0}%</color>";
+            }
+            panel.text = s;
+        }
+        bool timed = Time.unscaledTime < hintUntil;
+        if (!timed && sticky != null) hint.text = sticky;
+        bool show = !menu && (timed || sticky != null);
+        if (hintBack.gameObject.activeSelf != show) hintBack.gameObject.SetActive(show);
+    }
+}

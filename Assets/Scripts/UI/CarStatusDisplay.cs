@@ -17,6 +17,7 @@ public class CarStatusDisplay : MonoBehaviour
     [SerializeField] float blinkPeriod = 0.7f;
 
     TurnSignal current;
+    bool wasHazard;
 
     void Awake()
     {
@@ -54,14 +55,18 @@ public class CarStatusDisplay : MonoBehaviour
 
     void Update()
     {
-        if (current == TurnSignal.Left || current == TurnSignal.Right) Blink();
+        if (current != TurnSignal.Off || signals.Hazards) Blink();
+        else if (wasHazard) Blink();
+        wasHazard = signals.Hazards;
     }
 
     void Blink()
     {
         bool lit = Mathf.Repeat(Time.time, blinkPeriod) < blinkPeriod * 0.55f;
-        leftArrow.color = current == TurnSignal.Left && lit ? onColor : offColor;
-        rightArrow.color = current == TurnSignal.Right && lit ? onColor : offColor;
+        bool hz = signals.Hazards;
+        Color hazard = new Color(1f, 0.6f, 0.1f);
+        leftArrow.color = lit && hz ? hazard : current == TurnSignal.Left && lit ? onColor : offColor;
+        rightArrow.color = lit && hz ? hazard : current == TurnSignal.Right && lit ? onColor : offColor;
     }
 
     void ShowLights(bool on)

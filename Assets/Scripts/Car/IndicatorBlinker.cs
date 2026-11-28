@@ -13,8 +13,9 @@ public class IndicatorBlinker : MonoBehaviour
     bool lit;
 
     void Awake() => Guard.Assigned(this, signals, nameof(signals));
-    void OnEnable() => signals.Changed += OnChanged;
-    void OnDisable() { if (signals != null) signals.Changed -= OnChanged; }
+    void OnEnable() { signals.Changed += OnChanged; signals.HazardsChanged += OnHazards; }
+    void OnDisable() { if (signals != null) { signals.Changed -= OnChanged; signals.HazardsChanged -= OnHazards; } }
+    void OnHazards(bool _) => OnChanged(TurnSignal.Off);
     void Start() => Apply();
 
     void OnChanged(TurnSignal _)
@@ -26,7 +27,7 @@ public class IndicatorBlinker : MonoBehaviour
 
     void Update()
     {
-        if (signals.Current == TurnSignal.Off) return;
+        if (signals.Current == TurnSignal.Off && !signals.Hazards) return;
         timer += Time.deltaTime;                       // frame-rate proof
         float halfPeriod = 0.5f / blinksPerSecond;
         if (timer < halfPeriod) return;
@@ -37,8 +38,8 @@ public class IndicatorBlinker : MonoBehaviour
 
     void Apply()
     {
-        SetAll(leftLamps, lit && signals.Current == TurnSignal.Left);
-        SetAll(rightLamps, lit && signals.Current == TurnSignal.Right);
+        SetAll(leftLamps, lit && (signals.Hazards || signals.Current == TurnSignal.Left));
+        SetAll(rightLamps, lit && (signals.Hazards || signals.Current == TurnSignal.Right));
     }
 
     static void SetAll(GameObject[] lamps, bool on)

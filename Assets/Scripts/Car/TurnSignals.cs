@@ -14,12 +14,25 @@ public class TurnSignals : MonoBehaviour
     public TurnSignal Current { get; private set; }
     public event Action<TurnSignal> Changed;
 
+    /// <summary>Hazard lights: both sides flash. Kept apart from <see cref="Current"/> so the
+    /// indicator rule never mistakes them for a turn signal.</summary>
+    public bool Hazards { get; private set; }
+    public event Action<bool> HazardsChanged;
+
+    public void SetHazards(bool on)
+    {
+        if (on == Hazards) return;
+        Hazards = on;
+        HazardsChanged?.Invoke(on);
+    }
+
     void Awake() => Guard.Assigned(this, input, nameof(input));
 
     void OnEnable()
     {
         input.IndicatorLeftPressed += OnLeft;
         input.IndicatorRightPressed += OnRight;
+        input.HazardsPressed += OnHazards;
     }
 
     void OnDisable()
@@ -27,7 +40,10 @@ public class TurnSignals : MonoBehaviour
         if (input == null) return;
         input.IndicatorLeftPressed -= OnLeft;
         input.IndicatorRightPressed -= OnRight;
+        input.HazardsPressed -= OnHazards;
     }
+
+    void OnHazards() => SetHazards(!Hazards);
 
     void OnLeft() => Toggle(TurnSignal.Left);
     void OnRight() => Toggle(TurnSignal.Right);

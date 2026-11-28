@@ -129,6 +129,8 @@ public static partial class TownBuilder
         Set(menu, "panelSprite", HudStyle.PanelSprite);
         Set(menu, "radio", radio);
         Set(menu, "weather", weather);
+
+        BuildRound4(gameGo, canvasRt, car, exam, world);
     }
 
     static T Require<T>(T asset, string what) where T : Object
