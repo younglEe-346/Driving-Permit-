@@ -80,9 +80,9 @@ public class AmbulanceDispatcher : MonoBehaviour
     {
         if (current != null) Destroy(current.gameObject);
         Vector3 fwd = player.Forward;
-        Vector3 want = player.Position - fwd * spawnBehind;
+        Vector3 side = Vector3.Cross(Vector3.up, fwd);
         int bestLane = -1;
-        float bestS = 0f, bestCost = 30f;
+        float bestS = 0f, bestCost = float.PositiveInfinity;
         for (int lane = 0; lane < network.LaneCount; lane++)
         {
             if (network.Info(lane).junction >= 0) continue;
@@ -90,8 +90,12 @@ public class AmbulanceDispatcher : MonoBehaviour
             for (float s = 4f; s < len - 4f; s += 4f)
             {
                 Vector3 p = network.PointOn(lane, s, out Vector3 dir);
-                if (Vector3.Dot(dir, fwd) < 0.8f || Flat(p - player.Position) < 40f) continue;
-                float cost = Flat(p - want);
+                if (Vector3.Dot(dir, fwd) < 0.8f) continue;
+                Vector3 rel = p - player.Position;
+                float along = Vector3.Dot(rel, fwd), across = Mathf.Abs(Vector3.Dot(rel, side));
+                if (along > -35f || along < -160f || across > 60f) continue;     // behind, not too far
+                // best: right behind on the player's own road, about spawnBehind back
+                float cost = Mathf.Abs(along + spawnBehind) + 4f * across;
                 if (cost < bestCost) { bestCost = cost; bestLane = lane; bestS = s; }
             }
         }

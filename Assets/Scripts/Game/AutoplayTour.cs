@@ -68,9 +68,20 @@ public class AutoplayTour : MonoBehaviour
             weather.ApplyNow(false);
         }
 
-        if (dispatch != null && dispatch.SpawnNow())
+        // the ambulance: on the Boulevard (a long straight road), waiting so it goes round us
+        var teleporter = FindFirstObjectByType<DebugTeleporter>();
+        if (teleporter != null) { teleporter.TeleportToPoint(6); yield return Real(1.5f); }   // key 7: Boulevard westbound
+        Drive(0f, 0f, 0f);
+        if (dispatch == null) Note("ambulance: no dispatcher in the scene");
+        else if (!dispatch.SpawnNow()) Note("ambulance: no lane behind the car");
+        else
         {
-            yield return Measure(9f, "ambulance");
+            if (cam != null) cam.Select(CameraFollow.View.Chase);
+            float end = Time.realtimeSinceStartup + 25f;
+            while (Time.realtimeSinceStartup < end && dispatch.Current != null
+                   && Vector3.Dot(dispatch.Current.transform.position - car.Position, car.Forward) < 6f)
+                yield return null;
+            Note($"ambulance: moved over {(dispatch.Current != null ? dispatch.Current.Lateral : 0f):0.0} m");
             yield return Shot("08_ambulance");
         }
         CarInput.Scripted = false;

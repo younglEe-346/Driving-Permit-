@@ -150,7 +150,7 @@ public class RearViews : MonoBehaviour
         if (showReverse)
         {
             Prepare(reverseCam, ref reverseRt, reverseImage, 640 / scale, 360 / scale, false);
-            Vector3 pos = t.TransformPoint(new Vector3(0f, Mathf.Min(roofY, 1.1f) * 0.8f, rearZ + 0.2f));
+            Vector3 pos = t.TransformPoint(new Vector3(0f, Mathf.Min(roofY, 1.1f) * 0.75f, rearZ - 0.06f));   // on the tail, outside the body: it must not film its own boot
             reverseCam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(-t.forward, t.up) * Quaternion.Euler(28f, 0f, 0f));
         }
         if (showMirror)
