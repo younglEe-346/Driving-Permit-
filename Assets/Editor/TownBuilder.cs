@@ -1440,7 +1440,7 @@ public static partial class TownBuilder
         var revGo = new GameObject("Rear camera", typeof(RectTransform));
         var rev = (RectTransform)revGo.transform;
         rev.SetParent(widgets, false);
-        Place(rev, BC, BC, new Vector2(0f, 236f), new Vector2(544f, 330f));
+        Place(rev, BC, BC, new Vector2(0f, 236f), new Vector2(496f, 300f));
         HudStyle.Panel(revGo, HudStyle.PanelColor);
         var revImgGo = new GameObject("Picture", typeof(RectTransform), typeof(RawImage));
         var revImgRt = (RectTransform)revImgGo.transform;
@@ -1534,6 +1534,7 @@ public static partial class TownBuilder
             $"{K("A-D / Q-D")}  steer{col}{K("Space")}  handbrake\n" +
             $"{K("X / C")}  indicators{col}{K("H")}  horn    {K("L")}  lights\n" +
             $"{K("V")}  vehicle (when stopped){col}{K("Tab")}  camera view\n" +
+            $"{K("Right mouse")}  look around{col}{K("Esc")}  menu\n" +
             H("EXAM") + "\n" +
             $"{K("Enter")}  finish{col}{K("R")}  restart\n" +
             $"Parking: reverse into the coned bay, stop, {K("Space")}\n" +

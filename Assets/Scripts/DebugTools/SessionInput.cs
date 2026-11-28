@@ -43,6 +43,8 @@ public class SessionInput : MonoBehaviour
 
     /// <summary>Mouse movement this frame while the right mouse button is held (pixels), else zero.</summary>
     public Vector2 MouseLook => lookHold != null && lookHold.IsPressed() && lookMouse != null ? lookMouse.ReadValue<Vector2>() : Vector2.zero;
+    /// <summary>True while the right mouse button is held (free look).</summary>
+    public bool LookHeld => lookHold != null && lookHold.IsPressed();
     /// <summary>Gamepad right stick (-1..1).</summary>
     public Vector2 StickLook => lookStick != null ? lookStick.ReadValue<Vector2>() : Vector2.zero;
 

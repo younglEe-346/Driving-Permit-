@@ -2215,7 +2215,18 @@ namespace DrivingPermit.Tests
                 Assert.IsTrue(views.ReverseShown, "reversing: the rear camera is on screen");
                 Assert.Greater(first, 0.8f, "the sensor sees the wall from far");
                 Assert.Less(last, first, "and counts down as the car backs up");
-                yield return null;
+                views.ForceReverse = true;
+                yield return Frames(0.2f);
+                var chasePanels = HudPanels.Concat(new[] { "Rear camera" }).ToArray();
+                foreach (var (w, h) in new[] { (1920, 1080), (1024, 768), (2560, 1080) })
+                    yield return LayOutAt(w, h, canvas =>
+                    {
+                        var panels = VisiblePanels(canvas, chasePanels);
+                        Assert.IsTrue(panels.Any(p => p.name == "Rear camera"), "rear camera shown in the chase view");
+                        Rect r = panels.First(p => p.name == "Rear camera").rect;
+                        Assert.Greater(r.center.y, 0f, "chase view: the picture sits in the upper half, off the car");
+                        AssertNoOverlap(panels, ((RectTransform)canvas.transform).rect, $"{w}x{h}, chase view + reverse camera");
+                    });
                 SaveHudScreenshot("60_reverse_camera.png");
 
                 var follow = Camera.main.GetComponent<CameraFollow>();

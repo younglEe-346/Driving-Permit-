@@ -72,7 +72,7 @@ public class RearViews : MonoBehaviour
         go.tag = "Untagged";
         var c = go.AddComponent<Camera>();
         c.fieldOfView = fov;
-        c.nearClipPlane = 0.1f;
+        c.nearClipPlane = 0.05f;
         c.farClipPlane = 120f;
         c.enabled = false;
         c.depth = -10f;   // into its texture before the main view draws
@@ -139,6 +139,7 @@ public class RearViews : MonoBehaviour
         bool showMirror = cameraFollow.Current == CameraFollow.View.Driver && switcher.Current?.driverEye != null;
 
         Show(reversePanel, showReverse);
+        PlaceReverse(cameraFollow.Current != CameraFollow.View.Chase);
         Show(mirrorPanel, showMirror);
         MoveToast(showMirror);
 
@@ -149,7 +150,7 @@ public class RearViews : MonoBehaviour
         if (showReverse)
         {
             Prepare(reverseCam, ref reverseRt, reverseImage, 640 / scale, 360 / scale, false);
-            Vector3 pos = t.TransformPoint(new Vector3(0f, Mathf.Min(roofY, 1.1f) * 0.8f, rearZ + 0.05f));
+            Vector3 pos = t.TransformPoint(new Vector3(0f, Mathf.Min(roofY, 1.1f) * 0.8f, rearZ + 0.2f));
             reverseCam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(-t.forward, t.up) * Quaternion.Euler(28f, 0f, 0f));
         }
         if (showMirror)
@@ -214,6 +215,19 @@ public class RearViews : MonoBehaviour
             beeper.PlayOneShot(beeper.clip);
             beepTimer = gap;
         }
+    }
+
+    // In the seat the picture sits low, like a dashboard screen; in the chase view the car is
+    // there, so the picture moves up into the sky, under the fault message.
+    void PlaceReverse(bool seated)
+    {
+        if (reversePanel == null) return;
+        var rt = (RectTransform)reversePanel.transform;
+        Vector2 anchor = seated ? new Vector2(0.5f, 0f) : new Vector2(0.5f, 1f);
+        Vector2 pos = seated ? new Vector2(0f, 236f) : new Vector2(0f, -136f);
+        if (rt.anchorMin == anchor && rt.anchoredPosition == pos) return;
+        rt.anchorMin = rt.anchorMax = rt.pivot = anchor;
+        rt.anchoredPosition = pos;
     }
 
     void MoveToast(bool mirror)

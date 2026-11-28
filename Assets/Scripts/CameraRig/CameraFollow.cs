@@ -64,6 +64,7 @@ public class CameraFollow : MonoBehaviour
     Quaternion chaseLook = Quaternion.identity;
     float headYaw, chaseRoll;
     float lookYaw, lookPitch, lookIdle, fovNow;
+    bool cursorLocked;
     VehicleDrive leaner;
 
     public View Current => view;
@@ -161,6 +162,14 @@ public class CameraFollow : MonoBehaviour
     void FreeLook(float dt)
     {
         Vector2 d = Vector2.zero;
+        // hide and lock the pointer while looking, so it never stops at the screen edge
+        bool held = session != null && session.LookHeld;
+        if (held != cursorLocked)
+        {
+            cursorLocked = held;
+            Cursor.lockState = held ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !held;
+        }
         if (session != null)
             d = session.MouseLook * mouseSensitivity + session.StickLook * (stickRate * dt);
         if (d.sqrMagnitude > 1e-6f)
