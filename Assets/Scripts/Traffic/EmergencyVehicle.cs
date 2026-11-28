@@ -1,0 +1,84 @@
+using UnityEngine;
+
+/// <summary>
+/// The ambulance's lights and siren: blue lamps flashing in turn and a two-tone siren that
+/// fades with distance. It never shoves the player's car (they do not collide).
+/// </summary>
+public class EmergencyVehicle : MonoBehaviour
+{
+    [SerializeField] Renderer[] leftLamps;
+    [SerializeField] Renderer[] rightLamps;
+    [SerializeField] Material lampOn;
+    [SerializeField] Material lampOff;
+    [SerializeField] Light flash;
+    [SerializeField] float flashesPerSecond = 2.5f;
+
+    AudioSource siren;
+    float t;
+    int state = -1;
+    static AudioClip sirenClip;
+
+    void Awake()
+    {
+        siren = gameObject.AddComponent<AudioSource>();
+        siren.clip = sirenClip != null ? sirenClip : (sirenClip = MakeSiren());
+        siren.loop = true;
+        siren.spatialBlend = 1f;
+        siren.rolloffMode = AudioRolloffMode.Linear;
+        siren.minDistance = 10f;
+        siren.maxDistance = 170f;
+        siren.dopplerLevel = 0.6f;
+        siren.volume = 0.8f;
+        siren.playOnAwake = false;
+    }
+
+    void OnEnable()
+    {
+        siren.time = Random.Range(0f, 1.9f);
+        siren.Play();
+        var player = FindFirstObjectByType<CarState>();
+        if (player == null) return;
+        Collider[] mine = GetComponentsInChildren<Collider>();
+        foreach (Collider theirs in player.GetComponentsInChildren<Collider>(true))
+            foreach (Collider c in mine)
+                Physics.IgnoreCollision(c, theirs, true);
+    }
+
+    void Update()
+    {
+        t += Time.deltaTime * flashesPerSecond;
+        int s = (int)t % 2;
+        if (s == state) return;
+        state = s;
+        Set(leftLamps, s == 0);
+        Set(rightLamps, s == 1);
+        if (flash != null) flash.intensity = s == 0 ? 6f : 3f;
+    }
+
+    void Set(Renderer[] lamps, bool on)
+    {
+        if (lamps == null) return;
+        foreach (Renderer r in lamps) if (r != null) r.sharedMaterial = on ? lampOn : lampOff;
+    }
+
+    // Two tones (about 435 and 580 Hz), half a second each, with a soft edge between them.
+    static AudioClip MakeSiren()
+    {
+        const int rate = 22050, n = rate * 2;
+        var data = new float[n];
+        double phase = 0;
+        for (int i = 0; i < n; i++)
+        {
+            float tt = i / (float)rate;
+            float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((Mathf.Repeat(tt, 1f) - 0.47f) / 0.06f))
+                    * (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((Mathf.Repeat(tt, 1f) - 0.97f) / 0.03f)));
+            float f = Mathf.Lerp(435f, 580f, k);
+            phase += 2 * Mathf.PI * f / rate;
+            float w = Mathf.Sin((float)phase) + 0.35f * Mathf.Sin((float)(3 * phase)) + 0.15f * Mathf.Sin((float)(5 * phase));
+            data[i] = 0.45f * w;
+        }
+        var clip = AudioClip.Create("Siren", n, 1, rate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+}

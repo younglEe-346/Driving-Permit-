@@ -16,6 +16,9 @@ public class ExamFlow : MonoBehaviour
 
     float finishAt = -1f;
 
+    /// <summary>A judged parking finishes the run (off in free drive).</summary>
+    public bool FinishOnParking { get; set; } = true;
+
     void Awake()
     {
         bool ok = Guard.Assigned(this, runner, nameof(runner))
@@ -46,7 +49,10 @@ public class ExamFlow : MonoBehaviour
 
     void OnDestroy() => Time.timeScale = 1f;
 
-    void OnParkingJudged(ParkingResult _) => finishAt = Time.time + finishDelayAfterParking;
+    void OnParkingJudged(ParkingResult _)
+    {
+        if (FinishOnParking) finishAt = Time.time + finishDelayAfterParking;
+    }
 
     void Update()
     {

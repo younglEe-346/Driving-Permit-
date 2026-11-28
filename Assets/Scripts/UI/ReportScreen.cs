@@ -62,6 +62,13 @@ public class ReportScreen : MonoBehaviour
         verdictText.text = d.Passed ? "PASSED" : "FAILED";
         verdictText.color = d.Passed ? new Color(0.30f, 0.90f, 0.45f) : new Color(1f, 0.33f, 0.33f);
         reasonText.text = d.Reason;
+        if (ModeDirector.Instance != null)
+        {
+            var (verdict, color, reason) = ModeDirector.Instance.Describe(report);
+            verdictText.text = verdict;
+            verdictText.color = color;
+            reasonText.text = reason;
+        }
         durationText.text = ReportFormatter.Clock(report.DurationSeconds);
         minorText.text = d.MinorCount.ToString();
         seriousText.text = d.SeriousCount.ToString();

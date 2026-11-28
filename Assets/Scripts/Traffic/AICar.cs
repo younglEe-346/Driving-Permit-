@@ -52,6 +52,14 @@ public class AICar : MonoBehaviour
     [SerializeField] GameObject[] rightIndicators;
     [Tooltip("Start indicating this many metres before a turn.")]
     [SerializeField] float indicateMetres = 35f;
+    [Header("Bus (0 = not a bus)")]
+    [Tooltip("A bus pulls up at a stop about every this many metres (never in a junction).")]
+    [SerializeField] float busStopEvery = 0f;
+    [SerializeField] float busStopSeconds = 7f;
+    [Header("Emergency vehicle")]
+    [Tooltip("Ambulance: when the player has slowed down or stopped in its way, it goes round them.")]
+    [SerializeField] bool emergency;
+    [SerializeField] float passOffset = 2.4f;
 
     TrafficNetwork network;
     FollowingModel driver;
@@ -92,6 +100,14 @@ public class AICar : MonoBehaviour
     public float WaitingSeconds { get; private set; }
     public bool BrakeLampsOn => brakeLampsLit;
     public int HeldJunction => heldJunction;
+    public bool IsBus => busStopEvery > 0f;
+    public bool IsEmergency => emergency;
+    /// <summary>Bus: seconds waited at the current stop (0 while driving).</summary>
+    public float AtStopSeconds => dwell;
+    /// <summary>Ambulance: metres it has moved out to go round the player.</summary>
+    public float Lateral => lateral;
+
+    float odo, nextStop, dwell, lateral, wantLateral, passHold;
 
     void Awake()
     {
@@ -131,6 +147,10 @@ public class AICar : MonoBehaviour
         body.position = pos;
         body.rotation = rot;
         initialised = true;
+        odo = 0f;
+        dwell = 0f;
+        nextStop = busStopEvery > 0f ? busStopEvery * (0.3f + 0.7f * (float)random.NextDouble()) : 0f;
+        lateral = wantLateral = 0f;
     }
 
     void OnDisable() => Leave();
@@ -158,6 +178,8 @@ public class AICar : MonoBehaviour
         WaitingSeconds = speed < 0.1f ? WaitingSeconds + dt : 0f;
 
         s += speed * dt;
+        odo += speed * dt;
+        lateral = Mathf.MoveTowards(lateral, wantLateral, 1.6f * dt);
         Advance();
 
         Pose(out Vector3 pos, out Quaternion rot);
@@ -281,6 +303,7 @@ public class AICar : MonoBehaviour
         if (heading.sqrMagnitude < 0.01f) heading = rearDir;
         pos = (front + rear) * 0.5f;
         rot = Quaternion.LookRotation(heading.normalized, Vector3.up);
+        if (lateral != 0f) pos += rot * Vector3.right * lateral;
     }
 
     // ------------------------------------------------------------------ speed choice
@@ -379,12 +402,37 @@ public class AICar : MonoBehaviour
             }
         }
 
-        // 4. The player's car and pedestrians on the path ahead.
+        // 4. A bus stop: pull up, wait, go on.
+        if (busStopEvery > 0f) BusStop(dt, info);
+
+        // 5. The player's car and pedestrians on the path ahead.
+        passHold -= dt;
         LookForBodies();
+        wantLateral = passHold > 0f ? -passOffset : 0f;
 
         gap = bestGap;
         closing = bestClosing;
         WaitingFor = bestWhy;
+    }
+
+    void BusStop(float dt, TrafficNetwork.Lane info)
+    {
+        float toStop = nextStop - odo;
+        float laneLeft = network.Path(route[0]).Length - s;
+        // never in a junction, and well before the end of the lane (more room before lights and STOPs)
+        float margin = info.trafficLight != null || info.stopSign ? 30f : 15f;
+        if (info.junction >= 0 || toStop > laneLeft - margin)
+        {
+            if (toStop < 5f) nextStop = odo + 25f;      // too close to a junction: the next good spot
+            return;
+        }
+        if (toStop > 40f) return;
+        Consider(toStop + minGap - 0.5f, 0f, "bus stop");   // the model stops minGap short: aim past the spot
+        if (toStop < 1.5f && speed < 0.2f)
+        {
+            dwell += dt;
+            if (dwell >= busStopSeconds) { dwell = 0f; nextStop = odo + busStopEvery; }
+        }
     }
 
     bool RoomAfter(int junction)
@@ -421,7 +469,16 @@ public class AICar : MonoBehaviour
             float otherSpeed;
             string what;
             if (rb.TryGetComponent(out AICar _)) continue;             // AI cars: the lane registry is exact
-            if (rb.TryGetComponent(out CarState _)) { what = "player's car"; otherSpeed = 0f; }
+            if (rb.TryGetComponent(out CarState _))
+            {
+                // an ambulance goes round a player who has slowed right down for it
+                if (emergency && rb.linearVelocity.magnitude < 3f)
+                {
+                    passHold = 3f;
+                    if (lateral <= -passOffset + 0.3f) continue;     // out of the lane: drive past
+                }
+                what = "player's car"; otherSpeed = 0f;
+            }
             else if (rb.GetComponent<Civilian>() != null || rb.GetComponentInParent<Pedestrian>() != null) { what = "pedestrian"; otherSpeed = 0f; }
             else continue;
 

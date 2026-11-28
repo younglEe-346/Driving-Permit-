@@ -15,7 +15,7 @@ using Object = UnityEngine.Object;
 ///   * the traffic cars: the low-poly car in six colours, without the driving-school sign;
 ///   * the "Traffic" object with the network and the spawner.
 /// </summary>
-public static class TrafficBuilder
+public static partial class TrafficBuilder
 {
     const string Folder = "Assets/Generated/Traffic";
     const string PalettePath = "Assets/Models/Car/car_palette.png";
@@ -111,7 +111,11 @@ public static class TrafficBuilder
         so.ApplyModifiedPropertiesWithoutUndo();
 
         int obstacleMask = ~((1 << zonesLayer) | (1 << wheelsLayer) | (1 << 5) | (1 << minimapLayer));
-        AICar[] prefabs = MakeCarPrefabs(zonesLayer, obstacleMask);
+        AICar[] cars = MakeCarPrefabs(zonesLayer, obstacleMask);
+        // Round 3: one city bus joins the traffic (prefabs are used in turn, so a bus is car #N)
+        var prefabs = new AICar[cars.Length + 1];
+        cars.CopyTo(prefabs, 0);
+        prefabs[cars.Length] = MakeBusPrefab(zonesLayer, obstacleMask);
 
         var spawner = go.AddComponent<TrafficSpawner>();
         var sso = new SerializedObject(spawner);

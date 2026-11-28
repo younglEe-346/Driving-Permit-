@@ -76,6 +76,13 @@ public class RouteNavigator : MonoBehaviour
         DrawRemaining(p);
     }
 
+    /// <summary>No route (free drive, missions): no line, no instructions.</summary>
+    public void Hide()
+    {
+        enabled = false;
+        if (line != null) { line.positionCount = 0; line.enabled = false; }
+    }
+
     /// <summary>Line from the car through every point still ahead (no allocation: one array, reused).</summary>
     void DrawRemaining(Vector3 carPos)
     {

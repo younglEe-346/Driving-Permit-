@@ -213,6 +213,7 @@ public static partial class TownBuilder
         Mat("BayBlue", new Color(0.18f, 0.36f, 0.7f), 0.1f);
         Mat("SignBlue", new Color(0.08f, 0.3f, 0.75f), 0.4f);
         for (int i = 0; i < 4; i++) TownArt.MakeFacadeMaterial(Mats["Building" + i]);
+        Mats["MissionBeam"] = MissionBeamMaterial();
         Mats["LightPool"] = TownArt.LightPoolMaterial($"{MatFolder}/LightPool.mat");
         AssetDatabase.SaveAssets();
     }
@@ -1429,6 +1430,7 @@ public static partial class TownBuilder
 
         MinimapBuilder.Build(widgets, car.State, world.Graphics, minimapLayer,
                              (1 << zonesLayer) | (1 << 5) | (1 << wheelsLayer));
+        BuildGameSystems(hud, (RectTransform)canvasGo.transform, car, exam, session, world, status);
     }
 
     // ---- the reverse camera (middle of the screen while reversing) and the rear-view mirror
@@ -1535,6 +1537,7 @@ public static partial class TownBuilder
             $"{K("X / C")}  indicators{col}{K("H")}  horn    {K("L")}  lights\n" +
             $"{K("V")}  vehicle (when stopped){col}{K("Tab")}  camera view\n" +
             $"{K("Right mouse")}  look around{col}{K("Esc")}  menu\n" +
+            $"{K("N")}  radio{col}{K("F11")}  rain on / off\n" +
             H("EXAM") + "\n" +
             $"{K("Enter")}  finish{col}{K("R")}  restart\n" +
             $"Parking: reverse into the coned bay, stop, {K("Space")}\n" +

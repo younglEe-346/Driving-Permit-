@@ -15,9 +15,16 @@ public class CarInput : MonoBehaviour
     InputActionMap map;
     InputAction throttle, brake, steer, handbrake, horn, lights, indicatorLeft, indicatorRight;
 
-    public float Throttle => throttle.ReadValue<float>();   // 0..1
-    public float Brake => brake.ReadValue<float>();         // 0..1 (brake, then reverse when stopped)
-    public float Steer => steer.ReadValue<float>();         // -1..1
+    /// <summary>1 normally; 0 with an empty fuel tank (FuelSystem, free drive).</summary>
+    public static float ThrottleScale = 1f;
+
+    /// <summary>The -autoplay self-test drives through these instead of the keys.</summary>
+    public static bool Scripted;
+    public static float ScriptThrottle, ScriptBrake, ScriptSteer;
+
+    public float Throttle => (Scripted ? ScriptThrottle : throttle.ReadValue<float>()) * ThrottleScale;   // 0..1
+    public float Brake => Scripted ? ScriptBrake : brake.ReadValue<float>();    // 0..1 (brake, then reverse when stopped)
+    public float Steer => Scripted ? ScriptSteer : steer.ReadValue<float>();    // -1..1
     public bool Handbrake => handbrake.IsPressed();
     public bool HornHeld => horn.IsPressed();
 

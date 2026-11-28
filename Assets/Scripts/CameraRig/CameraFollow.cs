@@ -171,7 +171,7 @@ public class CameraFollow : MonoBehaviour
             Cursor.visible = !held;
         }
         if (session != null)
-            d = session.MouseLook * mouseSensitivity + session.StickLook * (stickRate * dt);
+            d = (session.MouseLook * mouseSensitivity + session.StickLook * (stickRate * dt)) * GameSession.LookSpeed;
         if (d.sqrMagnitude > 1e-6f)
         {
             lookYaw += d.x;

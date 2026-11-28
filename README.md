@@ -9,7 +9,9 @@ Unity 6.3 LTS (6000.3.28f1) · URP · Input System only · C# 9 · started 2026-
 
 ## How to play
 
-1. Open `Assets/Scenes/Town.unity` and press Play.
+1. Open `Assets/Scenes/Town.unity` and press Play (or run the built game, see "Windows build").
+   The main menu opens: Exam, Free drive, Missions, Records, Settings (French / English, volume,
+   graphics, look speed, rain, radio, examiner voice). Esc opens the pause menu at any time.
 2. You start on the Avenue, heading north, in a 50 km/h zone.
 3. Suggested route: zebra crossing, crossroad with traffic lights (straight on), roundabout
    (take the first exit, east, with the right indicator), Rue East (30 km/h), turn right into
@@ -34,6 +36,10 @@ Keyboard keys are physical positions, so W is Z on AZERTY and A is Q.
 | Finish exam / restart | Enter / R | Start / Select | |
 | Change vehicle: car / truck / motorcycle (only when stopped) | V | D-pad up | |
 | Camera: chase / driver's seat / front | Tab | Right stick press | |
+| Look around (hold right mouse button and move the mouse; it drifts back to the front) | Right mouse + mouse | Right stick | |
+| Menu / pause | Esc, P | | |
+| Radio: next station / off | N | D-pad right | |
+| Rain on / off | F11 | D-pad left | |
 
 Testing keys ("Session" map): F1 = 30 fps, F2 = 144 fps, F3 = unlimited, F4 = reset trip meter,
 1 to 9 = teleport to test spots, F5 / F6 / F7 = parking poses A / B / C,
@@ -58,7 +64,8 @@ F10 = show / hide the controls card (it also folds itself away after 40 s or onc
 |---|---|
 | SpeedLimit | Over limit + 2 km/h for more than 1 s: one Minor fault per episode (the episode ends when you are back under the limit). More than 20 km/h over: Serious. The limit holds from its sign to the next sign. |
 | StopSign | No full stop (under 0.5 km/h) in the 12 m before the line when the nose touches the line: Serious. |
-| RedLight | Crossing on red: Serious. Amber that started less than 2.5 s ago: allowed. Later amber: Minor. |
+| RedLight | Driving more than 2.5 m past the stop line on red: Serious. Stopping on red with the nose a little over the line (more than 0.5 m, less than 2.5 m): Minor, once. Amber that started less than 2.5 s ago: allowed. Later amber: Minor. |
+| EmergencyVehicle | An ambulance with its siren is right behind you and you keep driving above 12 km/h for 8 s instead of letting it pass: Minor, once per ambulance. |
 | Indicator | Turning at a junction without the matching indicator (checked when the turn starts, 15 deg): Minor. Leaving the roundabout without the right indicator: Minor. Indicator still on 3 s after leaving a junction: Minor. |
 | Collision | Touch under 8 km/h: Minor. Impact at 8 km/h or more, or any pedestrian: Serious. One fault per object per 2 s. No fault when your car is standing still or an AI car drives into you. |
 | Pedestrian | Driving onto a zebra crossing when a pedestrian is in your path (within 1.5 m of the car's sides) or walking into it (less than 4 m away): Serious. A pedestrian on the far half walking towards your lane: Minor. A pedestrian who has already crossed your lane, is walking away or stands at the far kerb: no fault (`ZebraYield`). |
@@ -173,6 +180,31 @@ Sounds are synthesised in code: `Tools/gen_car_audio.py` (car, tyres, motorcycle
 
 Credits: Barlow font, copyright 2017 The Barlow Project Authors (github.com/jpt/barlow), SIL Open Font License 1.1 (`Assets/Fonts/Barlow/OFL.txt`).
 
+## Round 3 (game features)
+
+| Feature | What it is |
+|---|---|
+| Menu and modes | Main menu and pause menu built at runtime (`Game/GameMenu`). Exam (as before), Free drive (no route, no examiner end, fuel counts) and three Missions (`Game/Missions`, `Game/ModeDirector`): "Park it" (car, reverse-park in 40 s), "Market delivery" (truck, 75 s) and "Bike courier" (motorcycle, 60 s). A tall blue beam marks the goal. Stars: 3 for clean and in time, fewer for slow or faults (`Rules/Scoring`) |
+| Records | Best stars per exam / mission, total distance, the faults you make most (`Game/Records`, saved in PlayerPrefs) |
+| Settings | French / English menus, volume, graphics, mouse look speed, rain, radio station, examiner voice (`Game/GameSession`) |
+| Free look | Hold the right mouse button and move the mouse to look around (cockpit: 120 deg each side, 60 up / down); the view drifts back to the front 1.5 s after you let go. Gamepad: right stick. In chase view the camera widens a little with speed |
+| Rear camera and mirror | Reverse gear shows a parking camera with guide lines and distance beeps; in the driver's seat a rear-view mirror shows the road behind (`CameraRig/RearViews`) |
+| Red light | Fairer: a little over the line when you stop is Minor, only driving through is Serious |
+| Motorcycle | Quicker lean changes, tighter turns at walking pace, holds its line in a turn |
+| Fuel | Car 45 L, truck 120 L, motorcycle 14 L; the gauge drops with engine load; an empty tank cuts the engine. The petrol station is west of the centre (x -66, z -21): stop under the canopy to fill up (`Game/FuelSystem`) |
+| Rain | F11 or the menu: rain particles, rain sound, wet shiny road, grey sky, 28 % less tyre grip (`Game/WeatherSystem`) |
+| Radio | Two stations, "City FM" and "Chill Wave", made in code (`Tools/radio.py`); quieter while the examiner talks (`Game/RadioPlayer`) |
+| Examiner voice | Spoken instructions and fault calls in English, made offline with the Windows voice (`Tools/voice.ps1`, `Assets/Audio/Voice`, `Game/ExaminerVoice`). In French the voice stays silent (no French voice was installed) and the text is shown |
+| City bus | A 10.5 m blue bus joins the traffic: slower, and it pulls up for about 7 s every 180 m or so (never in or near a junction), like a bus stop (`AICar` bus mode, `Editor/TrafficBuilder.Special`) |
+| Ambulance | About every 3 minutes (first after 70 s) an ambulance with flashing blue lights and a two-tone siren comes up behind you. Slow down: it moves out and goes round you. Keep driving in its way and it is a Minor fault (`Traffic/AmbulanceDispatcher`, `Traffic/EmergencyVehicle`, `Rules/EmergencyRule`). Not in missions |
+
+### Windows build and self-test
+
+`Driving Permit > Build Windows game` (or `-executeMethod PlayerBuild.BuildWindows`) writes
+`Builds/Windows/DrivingPermit.exe`. Start it with `-autoplay -autoplayOut <folder>` and it drives
+a short tour on its own (drive, cockpit view, look left, reverse, rain, ambulance, menu), saves a
+screenshot at each step, writes the frame rates to `autoplay.txt` and quits (`Game/AutoplayTour`).
+
 ## Known limitations
 
 - Speed is |velocity| x 3.6. "Stopped" means under 0.5 km/h, because a physics car never reads exactly 0.
@@ -180,7 +212,9 @@ Credits: Barlow font, copyright 2017 The Barlow Project Authors (github.com/jpt/
   on (for example, signalling early for the next turn) gives "indicator left on" 3 s after the zone.
 - The roundabout only checks the right indicator on exit. Entry signalling is not marked.
 - Civilians cross only at zebras, not at the traffic lights.
-- AI cars cross a junction one at a time, and they wait behind a parked player instead of overtaking.
+- AI cars cross a junction one at a time, and they wait behind a parked player instead of overtaking
+  (only the ambulance goes round you).
+- Not made: replay, manual gears with a clutch, wipers, dents on the car body.
 - The motorcycle cannot fall over (the stabiliser holds it up), and the exam rules and parking bay
   are the car's: the truck does not fit the parking bay.
 - Civilians use NavMesh obstacle avoidance at low quality: in a crowd two can briefly overlap.

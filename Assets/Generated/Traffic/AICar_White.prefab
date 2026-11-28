@@ -358,6 +358,10 @@ MonoBehaviour:
   - {fileID: 2771084502663113816}
   - {fileID: 8883327977210168781}
   indicateMetres: 35
+  busStopEvery: 0
+  busStopSeconds: 7
+  emergency: 0
+  passOffset: 2.4
 --- !u!1 &2108974955122362652
 GameObject:
   m_ObjectHideFlags: 0

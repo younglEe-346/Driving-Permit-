@@ -45,6 +45,9 @@ public class DayNightCycle : MonoBehaviour
     Material originalSky;
     bool? night;
 
+    /// <summary>0 clear .. 1 rain clouds: softer, greyer light (set by WeatherSystem).</summary>
+    public float Overcast { get; set; }
+
     public float Hours => clock?.Hours ?? startHour;
     public float Daylight => clock?.Daylight01 ?? 1f;
     public bool IsNight => night ?? false;
@@ -86,6 +89,12 @@ public class DayNightCycle : MonoBehaviour
         Apply();
     }
 
+    static Color Grey(Color c, float k)
+    {
+        float g = c.grayscale * 0.9f;
+        return Color.Lerp(c, new Color(g, g, g * 1.05f, c.a), k * 0.8f);
+    }
+
     public void SkipForward() => Skip(skipHours);
 
     /// <summary>Jump the clock (also used by tests).</summary>
@@ -115,7 +124,16 @@ public class DayNightCycle : MonoBehaviour
         RenderSettings.ambientEquatorColor = Color.Lerp(nightHorizon, Color.Lerp(dayHorizon, lowSunColor, lowSun * 0.3f), day);
         RenderSettings.ambientGroundColor = Color.Lerp(nightGround, dayGround, day);
         RenderSettings.fogColor = Color.Lerp(nightFog, dayFog, day);
-        if (sky != null) sky.SetFloat("_Exposure", Mathf.Lerp(nightExposure, dayExposure, day));
+        if (sky != null) sky.SetFloat("_Exposure", Mathf.Lerp(nightExposure, dayExposure, day) * (1f - 0.45f * Overcast));
+        if (Overcast > 0.001f)
+        {
+            // rain clouds: the sun is weaker and white-grey, the sky light flatter
+            sun.intensity *= 1f - 0.6f * Overcast;
+            sun.color = Color.Lerp(sun.color, new Color(0.78f, 0.8f, 0.84f), Overcast);
+            RenderSettings.ambientSkyColor = Grey(RenderSettings.ambientSkyColor, Overcast);
+            RenderSettings.ambientEquatorColor = Grey(RenderSettings.ambientEquatorColor, Overcast);
+            RenderSettings.fogColor = Grey(RenderSettings.fogColor, Overcast);
+        }
 
         bool isNight = clock.IsNight;
         if (night == isNight) return;

@@ -766,7 +766,9 @@ namespace DrivingPermit.Tests
         AICar SpawnAI(int lane, float s, float kmh, int seed = 1)
         {
             Assert.IsNotNull(traffic, "the scene has AI traffic");
-            AICar ai = Object.Instantiate(traffic.Prefabs[seed % traffic.Prefabs.Count]);
+            int pick = seed % traffic.Prefabs.Count;
+            if (traffic.Prefabs[pick].IsBus) pick = (pick + 1) % traffic.Prefabs.Count;   // the old tests mean a car
+            AICar ai = Object.Instantiate(traffic.Prefabs[pick]);
             ai.Init(network, lane, s, seed, kmh / 3.6f);
             return ai;
         }
@@ -2312,6 +2314,288 @@ namespace DrivingPermit.Tests
                 InputSystem.RemoveDevice(kb);
                 if (previous != null) InputSystem.settings = previous;
             }
+        }
+
+        // ---------------------------------------------------------------- Round 3: modes, menu, weather, radio, voice
+
+        /// <summary>Reload the town in a game mode (batch mode normally forces the exam).</summary>
+        IEnumerator LoadIn(GameSession.Mode mode, int mission = 0)
+        {
+            GameSession.Current = mode;
+            GameSession.MissionIndex = mission;
+            ModeDirector.forceModeInBatch = true;
+            SceneManager.LoadScene("Town");
+            yield return null;
+            yield return null;
+            runner = Object.FindFirstObjectByType<ExamRunner>();
+            car = Object.FindFirstObjectByType<CarState>();
+            controller = Object.FindFirstObjectByType<CarController>();
+            parking = Object.FindFirstObjectByType<ParkingChecker>();
+            body = car.GetComponent<Rigidbody>();
+            foreach (Civilian c in Object.FindObjectsByType<Civilian>(FindObjectsSortMode.None)) Object.Destroy(c.gameObject);
+            var tr = Object.FindFirstObjectByType<TrafficSpawner>();
+            if (tr != null) { tr.enabled = false; foreach (AICar c in tr.Cars) Object.Destroy(c.gameObject); }
+            yield return Simulate(1f);
+        }
+
+        static void BackToExam()
+        {
+            GameSession.Current = GameSession.Mode.Exam;
+            GameSession.MissionIndex = 0;
+            ModeDirector.forceModeInBatch = false;
+        }
+
+        [UnityTest]
+        public IEnumerator Free_drive_has_no_route_burns_fuel_and_fills_up_at_the_station()
+        {
+            try
+            {
+                yield return LoadIn(GameSession.Mode.FreeDrive);
+                var director = ModeDirector.Instance;
+                Assert.AreEqual(GameSession.Mode.FreeDrive, director.Mode);
+                var nav = Object.FindFirstObjectByType<RouteNavigator>();
+                Assert.IsFalse(nav.enabled, "no route in free drive");
+                var fuel = Object.FindFirstObjectByType<FuelSystem>();
+                Assert.IsTrue(fuel.enabled, "fuel counts in free drive");
+                StringAssert.Contains("FREE DRIVE", HudLabel("Exam status").text);
+
+                fuel.SetLevel(0f);
+                yield return Simulate(0.2f);
+                Assert.AreEqual(0f, CarInput.ThrottleScale, "empty tank: no power");
+
+                // stop at the pump
+                Collider area = GameObject.Find("Pump area").GetComponent<Collider>();
+                Vector3 at = area.bounds.center + new Vector3(0f, -0.3f, -3f);
+                yield return Place(new Vector3(at.x, 0.7f, at.z), 90f);
+                controller.enabled = true;
+                float before = fuel.Percent;
+                yield return Simulate(3f);
+                Debug.Log($"[Test] fuel: {before:0}% -> {fuel.Percent:0}% after 3 s at the pump (refuelling {fuel.Refuelling})");
+                Assert.IsTrue(fuel.Refuelling, "stopped in the pump area: filling up");
+                Assert.Greater(fuel.Percent, before + 10f, "the tank fills");
+                Assert.AreEqual(1f, CarInput.ThrottleScale, "fuel again: power again");
+
+                runner.Finish();
+                yield return null;
+                StringAssert.Contains("FREE DRIVE", HudLabel("Verdict").text);
+            }
+            finally { BackToExam(); }
+        }
+
+        [UnityTest]
+        public IEnumerator Delivery_mission_starts_in_the_truck_and_ends_with_stars_at_the_target()
+        {
+            try
+            {
+                yield return LoadIn(GameSession.Mode.Mission, 1);
+                var director = ModeDirector.Instance;
+                Assert.AreEqual(GameSession.Mode.Mission, director.Mode);
+                Assert.AreEqual(1, Switcher().Index, "the delivery is done with the truck");
+                Missions.Mission m = director.Mission;
+                Assert.Less(Vector3.Distance(Flat(car.transform.position), Flat(m.Start)), 3f, "starts at the mission start");
+                Assert.IsTrue(GameObject.Find("Mission marker") != null, "the destination beam shows");
+                SaveHudScreenshot("62_mission_delivery_start.png");
+
+                // a quick hop to the destination (the route itself is the player's job)
+                // teleport by hand: Place() waits for physics steps, and the finish stops time
+                Autopilot();
+                body.linearVelocity = Vector3.zero;
+                body.position = new Vector3(m.Target.x, 1f, m.Target.z - 3f);
+                body.transform.position = body.position;
+                // the report screen stops time, so wait by frames (physics ticks stop with it)
+                for (int f = 0; f < 600 && !runner.IsFinished; f++) yield return null;
+                Assert.IsTrue(runner.IsFinished, "reached the target: mission over");
+                Assert.IsTrue(director.MissionDone);
+                int stars = director.Stars(runner.Report);
+                Debug.Log($"[Test] mission: done in {director.MissionSeconds:0.0} s, {stars} stars");
+                Assert.AreEqual(3, stars, "fast and clean: three stars");
+                StringAssert.Contains("MISSION DONE", HudLabel("Verdict").text);
+                SaveHudScreenshot("63_mission_done.png");
+            }
+            finally { BackToExam(); }
+        }
+
+        static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
+
+        [UnityTest]
+        public IEnumerator Rain_wets_the_road_greys_the_sky_and_cuts_the_grip()
+        {
+            var weather = Object.FindFirstObjectByType<WeatherSystem>();
+            Assert.IsNotNull(weather, "WeatherSystem");
+            Assert.IsFalse(weather.Raining, "clear in tests by default");
+            WheelCollider w = ActiveWheels()[0];
+            float dryGrip = w.sidewaysFriction.stiffness;
+            var day = Object.FindFirstObjectByType<DayNightCycle>();
+            Light sun = RenderSettings.sun;
+            float drySun = sun.intensity;
+            weather.ApplyNow(true);
+            yield return Place(new Vector3(2f, 0.9f, -110f), 0f);
+            yield return Frames(7f);
+            Debug.Log($"[Test] rain: wetness {weather.Wetness:0.00}, grip {dryGrip:0.00} -> {w.sidewaysFriction.stiffness:0.00}, sun {drySun:0.00} -> {sun.intensity:0.00}");
+            Assert.Greater(weather.Wetness, 0.9f, "soaked after a few seconds");
+            Assert.Less(w.sidewaysFriction.stiffness, dryGrip * 0.8f, "wet tyres grip less");
+            Assert.Less(sun.intensity, drySun * 0.6f, "grey sky, weaker sun");
+            Assert.IsTrue(weather.GetComponentInChildren<ParticleSystem>().isPlaying, "drops falling");
+            SaveHudScreenshot("64_rain.png");
+            Camera.main.GetComponent<CameraFollow>().Select(CameraFollow.View.Driver);
+            yield return Frames(0.5f);
+            SaveHudScreenshot("65_rain_driver_view.png");
+            Camera.main.GetComponent<CameraFollow>().Select(CameraFollow.View.Chase);
+            weather.ApplyNow(false);
+            yield return Frames(1f);
+            Assert.IsFalse(weather.Raining);
+        }
+
+        [UnityTest]
+        public IEnumerator Menu_freezes_the_game_blocks_the_keys_and_speaks_french()
+        {
+            var menu = Object.FindFirstObjectByType<GameMenu>();
+            Assert.IsNotNull(menu, "GameMenu");
+            Assert.IsFalse(menu.IsOpen, "no menu in batch mode");
+            bool french = GameSession.French;
+            try
+            {
+                menu.ShowMain(false);
+                yield return null;
+                Assert.IsTrue(menu.IsOpen);
+                Assert.AreEqual(0f, Time.timeScale, "the game is frozen");
+                Assert.IsTrue(SessionInput.Blocked, "driving keys ignored");
+                SaveHudScreenshot("66_menu.png");
+                GameSession.French = true;
+                menu.ShowMain(false);
+                yield return null;
+                Assert.AreEqual("PERMIS DE CONDUIRE", menu.Title);
+                SaveHudScreenshot("67_menu_french.png");
+                GameSession.French = false;
+                menu.CloseMenu();
+                yield return null;
+                Assert.IsFalse(menu.IsOpen);
+                Assert.AreEqual(1f, Time.timeScale, "unfrozen");
+                Assert.IsFalse(SessionInput.Blocked);
+            }
+            finally
+            {
+                GameSession.French = french;
+                if (menu.IsOpen) menu.CloseMenu();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Radio_plays_two_stations_and_the_examiner_has_his_lines()
+        {
+            var radio = Object.FindFirstObjectByType<RadioPlayer>();
+            Assert.IsNotNull(radio, "RadioPlayer");
+            int saved = GameSession.RadioStation;
+            try
+            {
+                while (radio.Station != -1) radio.Next();
+                radio.Next();
+                yield return null;
+                Assert.AreEqual(0, radio.Station);
+                Assert.IsTrue(radio.GetComponent<AudioSource>().isPlaying, "music on");
+                radio.Next();
+                Assert.AreEqual("Chill Wave", radio.StationName);
+                radio.Next();
+                Assert.AreEqual(-1, radio.Station, "then off");
+                Assert.IsFalse(radio.GetComponent<AudioSource>().isPlaying);
+
+                var voice = Object.FindFirstObjectByType<ExaminerVoice>();
+                Assert.IsNotNull(voice, "ExaminerVoice");
+                voice.Say("serious");
+                yield return null;
+                Assert.IsTrue(voice.Speaking, "the examiner speaks");
+                StringAssert.Contains("serious", voice.Playing);
+            }
+            finally { GameSession.RadioStation = saved; }
+        }
+
+        [UnityTest]
+        public IEnumerator Bus_drives_with_the_traffic_and_stops_now_and_then()
+        {
+            AICar busPrefab = null;
+            foreach (AICar p in traffic.Prefabs) if (p.IsBus) busPrefab = p;
+            Assert.IsNotNull(busPrefab, "the traffic has a bus");
+            Assert.Greater(busPrefab.HalfLength, 4.5f, "a bus is long");
+
+            yield return Place(new Vector3(-150f, 0.7f, 60f), 0f);      // out of the way
+            int lane = LaneThrough(new Vector2(-100f, -2f), Vector2.right);
+            AICar bus = Object.Instantiate(busPrefab);
+            bus.Init(network, lane, 4f, 7, 8f);
+            Time.timeScale = 4f;
+            float stoppedFor = 0f, longest = 0f, movedAfter = 0f, topSpeed = 0f;
+            bool shot = false;
+            for (float t = 0f; t < 90f; t += Time.fixedDeltaTime)
+            {
+                if (bus.AtStopSeconds > 0f) { stoppedFor = bus.AtStopSeconds; longest = Mathf.Max(longest, stoppedFor); }
+                else if (longest > 0f && bus.Speed > 2f) movedAfter = Mathf.Max(movedAfter, bus.Speed);
+                topSpeed = Mathf.Max(topSpeed, bus.Speed);
+                if (!shot && longest > 1f)
+                {
+                    shot = true;
+                    Time.timeScale = 1f;
+                    yield return Place(bus.transform.position - bus.transform.forward * 16f + bus.transform.right * 3f, Quaternion.LookRotation(bus.transform.forward).eulerAngles.y);
+                    controller.enabled = false;
+                    body.isKinematic = true;
+                    yield return Frames(0.5f);
+                    SaveHudScreenshot("68_bus_at_a_stop.png");
+                    body.isKinematic = false;
+                    yield return Place(new Vector3(-150f, 0.7f, 60f), 0f);
+                    Time.timeScale = 4f;
+                }
+                if (movedAfter > 0f) break;
+                yield return new WaitForFixedUpdate();
+            }
+            Time.timeScale = 1f;
+            Debug.Log($"[Test] bus: stopped {longest:0.0} s, top speed {topSpeed * 3.6f:0} km/h, then {movedAfter * 3.6f:0} km/h");
+            Assert.GreaterOrEqual(longest, 5f, "waited at the stop");
+            Assert.Greater(movedAfter, 0f, "drove on after the stop");
+            Assert.Less(topSpeed * 3.6f, 55f, "a bus is not a racing car");
+            Object.Destroy(bus.gameObject);
+        }
+
+        [UnityTest]
+        public IEnumerator Ambulance_comes_with_its_siren_and_goes_round_the_stopped_player()
+        {
+            var dispatch = Object.FindFirstObjectByType<AmbulanceDispatcher>();
+            Assert.IsNotNull(dispatch, "AmbulanceDispatcher");
+            AmbulanceDispatcher.AllowInTests = true;
+            try
+            {
+                yield return Place(new Vector3(-40f, 0.7f, -2f), 90f);     // Boulevard eastbound, waiting
+                Vector3 playerStart = car.Position;
+                Assert.IsTrue(dispatch.SpawnNow(), "found a lane behind the player");
+                AICar amb = dispatch.Current;
+                Assert.IsTrue(amb.IsEmergency);
+                Assert.IsNotNull(amb.GetComponent<EmergencyVehicle>(), "lights and siren");
+                Assert.IsTrue(amb.GetComponent<AudioSource>().isPlaying, "siren on");
+                float startBehind = Vector3.Dot(amb.transform.position - car.Position, Vector3.right);
+                Assert.Less(startBehind, -30f, "comes from behind");
+
+                bool wasClose = false, shot = false;
+                float minLateral = 0f;
+                for (float t = 0f; t < 40f; t += Time.fixedDeltaTime)
+                {
+                    wasClose |= dispatch.CloseBehind;
+                    minLateral = Mathf.Min(minLateral, amb.Lateral);
+                    float along = Vector3.Dot(amb.transform.position - car.Position, Vector3.right);
+                    if (!shot && along > 5f && amb.Lateral < -1.5f)   // just past: in view ahead
+                    {
+                        shot = true;
+                        SaveHudScreenshot("69_ambulance_passing.png");
+                    }
+                    if (along > 12f) break;
+                    yield return new WaitForFixedUpdate();
+                }
+                float past = Vector3.Dot(amb.transform.position - car.Position, Vector3.right);
+                Debug.Log($"[Test] ambulance: ended {past:0.0} m ahead, moved over {minLateral:0.0} m, close behind {wasClose}");
+                Assert.IsTrue(wasClose, "it came right up behind the player");
+                Assert.Less(minLateral, -1.8f, "it moved out to go round");
+                Assert.Greater(past, 12f, "it got past");
+                Assert.AreEqual(0, Count(CollisionRule.RuleName), "no crash");
+                Assert.AreEqual(0, Count(EmergencyRule.RuleName), "waiting for it is right: no fault");
+                Assert.Less(Vector3.Distance(playerStart, car.Position), 0.5f, "the player was not pushed");
+            }
+            finally { AmbulanceDispatcher.AllowInTests = false; }
         }
     }
 }

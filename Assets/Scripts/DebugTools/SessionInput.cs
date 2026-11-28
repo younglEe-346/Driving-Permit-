@@ -15,6 +15,9 @@ public class SessionInput : MonoBehaviour
     InputAction timeSkip, graphics, vehicle, cameraView, help, finish, restart, fps30, fps144, fpsFree, resetTrip, teleport, parkPose,
         lookMouse, lookHold, lookStick, pause, radio, weather;
 
+    /// <summary>True while a menu is open: every key here is ignored except Pause.</summary>
+    public static bool Blocked;
+
     public event Action FinishPressed;
     public event Action RestartPressed;
     /// <summary>Target frame rate; 0 means unlimited.</summary>
@@ -134,23 +137,24 @@ public class SessionInput : MonoBehaviour
         weather.performed -= OnWeather;
     }
 
-    void OnFinish(InputAction.CallbackContext _) => FinishPressed?.Invoke();
-    void OnRestart(InputAction.CallbackContext _) => RestartPressed?.Invoke();
-    void On30(InputAction.CallbackContext _) => FrameRateRequested?.Invoke(30);
-    void On144(InputAction.CallbackContext _) => FrameRateRequested?.Invoke(144);
-    void OnFree(InputAction.CallbackContext _) => FrameRateRequested?.Invoke(0);
-    void OnTrip(InputAction.CallbackContext _) => TripResetPressed?.Invoke();
-    void OnTimeSkip(InputAction.CallbackContext _) => TimeSkipPressed?.Invoke();
-    void OnGraphics(InputAction.CallbackContext _) => GraphicsTogglePressed?.Invoke();
-    void OnVehicle(InputAction.CallbackContext _) => VehiclePressed?.Invoke();
-    void OnCamera(InputAction.CallbackContext _) => CameraPressed?.Invoke();
-    void OnHelp(InputAction.CallbackContext _) => HelpPressed?.Invoke();
+    void OnFinish(InputAction.CallbackContext _) { if (!Blocked) FinishPressed?.Invoke(); }
+    void OnRestart(InputAction.CallbackContext _) { if (!Blocked) RestartPressed?.Invoke(); }
+    void On30(InputAction.CallbackContext _) { if (!Blocked) FrameRateRequested?.Invoke(30); }
+    void On144(InputAction.CallbackContext _) { if (!Blocked) FrameRateRequested?.Invoke(144); }
+    void OnFree(InputAction.CallbackContext _) { if (!Blocked) FrameRateRequested?.Invoke(0); }
+    void OnTrip(InputAction.CallbackContext _) { if (!Blocked) TripResetPressed?.Invoke(); }
+    void OnTimeSkip(InputAction.CallbackContext _) { if (!Blocked) TimeSkipPressed?.Invoke(); }
+    void OnGraphics(InputAction.CallbackContext _) { if (!Blocked) GraphicsTogglePressed?.Invoke(); }
+    void OnVehicle(InputAction.CallbackContext _) { if (!Blocked) VehiclePressed?.Invoke(); }
+    void OnCamera(InputAction.CallbackContext _) { if (!Blocked) CameraPressed?.Invoke(); }
+    void OnHelp(InputAction.CallbackContext _) { if (!Blocked) HelpPressed?.Invoke(); }
     void OnPause(InputAction.CallbackContext _) => PausePressed?.Invoke();
-    void OnRadio(InputAction.CallbackContext _) => RadioPressed?.Invoke();
-    void OnWeather(InputAction.CallbackContext _) => WeatherPressed?.Invoke();
+    void OnRadio(InputAction.CallbackContext _) { if (!Blocked) RadioPressed?.Invoke(); }
+    void OnWeather(InputAction.CallbackContext _) { if (!Blocked) WeatherPressed?.Invoke(); }
 
     void OnTeleport(InputAction.CallbackContext ctx)
     {
+        if (Blocked) return;
         // Bound to the digit keys 1..9: the control's name is the digit.
         if (int.TryParse(ctx.control.name, out int digit) && digit >= 1)
             TeleportRequested?.Invoke(digit - 1);
@@ -158,6 +162,7 @@ public class SessionInput : MonoBehaviour
 
     void OnParkPose(InputAction.CallbackContext ctx)
     {
+        if (Blocked) return;
         switch (ctx.control.name)
         {
             case "f5": ParkingPoseRequested?.Invoke(0); break;

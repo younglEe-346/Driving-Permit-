@@ -81,6 +81,13 @@ public class GraphicsQuality : MonoBehaviour
     }
 
     /// <summary>F9: AUTO, LOW, MEDIUM, HIGH, AUTO...</summary>
+    /// <summary>Menu setting: 0 auto, 1 low, 2 medium, 3 high.</summary>
+    public void Choose(int choice)
+    {
+        if (choice <= 0) SetAuto();
+        else Set(choice == 1 ? GraphicsTier.Low : choice == 2 ? GraphicsTier.Medium : GraphicsTier.High, "menu");
+    }
+
     public void Cycle()
     {
         if (Auto) Set(GraphicsTier.Low, "F9");

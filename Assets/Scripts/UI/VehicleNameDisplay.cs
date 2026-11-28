@@ -47,6 +47,9 @@ public class VehicleNameDisplay : MonoBehaviour
         Show($"Camera: {what}   <size=70%>(Tab to change)</size>", Color.white);
     }
 
+    /// <summary>A short message in the same place (the radio station...).</summary>
+    public void ShowMessage(string text) => Show(text, Color.white);
+
     void Show(string text, Color color)
     {
         label.text = text;
