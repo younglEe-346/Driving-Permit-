@@ -71,7 +71,7 @@ public class Wipers : MonoBehaviour
         if (glass != null)
         {
             glass.enabled = cockpit && drops > 0.01f && !GameMenu.AnyOpen;
-            glass.color = new Color(0.85f, 0.9f, 1f, drops * 0.7f);
+            glass.color = new Color(0.85f, 0.9f, 1f, drops * 0.55f);
         }
         float s = Mathf.Sin(Mathf.Repeat(phase, 1f) * Mathf.PI);   // 0 → 1 → 0 per sweep
         float angle = -92f + s * 88f;                                 // parked flat along the bottom, sweeps up
@@ -119,9 +119,9 @@ public class Wipers : MonoBehaviour
         var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "Rain drops" };
         var px = new Color32[w * h];
         var rnd = new System.Random(4);
-        for (int n = 0; n < 420; n++)
+        for (int n = 0; n < 640; n++)
         {
-            int cx = rnd.Next(w), cy = rnd.Next(h), rad = 2 + rnd.Next(6);
+            int cx = rnd.Next(w), cy = rnd.Next(h), rad = 1 + rnd.Next(4);      // small beads, not big blobs
             for (int y = -rad; y <= rad; y++)
             for (int x = -rad; x <= rad; x++)
             {
@@ -129,7 +129,7 @@ public class Wipers : MonoBehaviour
                 if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
                 float d = Mathf.Sqrt(x * x + y * y) / rad;
                 if (d > 1f) continue;
-                byte a = (byte)Mathf.Max(px[Y * w + X].a, (1f - d * d) * (d > 0.7f ? 230 : 120));
+                byte a = (byte)Mathf.Max(px[Y * w + X].a, (1f - d * d) * (d > 0.7f ? 200 : 70));
                 byte l = (byte)(d > 0.7f ? 255 : 200);
                 px[Y * w + X] = new Color32(l, l, l, a);
             }

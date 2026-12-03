@@ -26,7 +26,7 @@ public static class TownArt
     const int Tile = 64, Cols = 4, Rows = 2;
     public enum FacadeTile { Window = 4, Curtained = 5, PlainWall = 6, Roof = 7, Shop = 0, Door = 1, GroundWindow = 2, Band = 3 }
 
-    public static readonly Color WindowNightGlow = new Color(2.4f, 1.8f, 1.0f);
+    public static readonly Color WindowNightGlow = new Color(1.7f, 1.3f, 0.75f);      // softer, so bloom does not blow the windows out at night
     public static readonly Color LampNightGlow = new Color(7f, 5.2f, 3f);
 
     // ------------------------------------------------------------------ textures
