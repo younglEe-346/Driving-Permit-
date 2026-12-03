@@ -111,6 +111,7 @@ public static partial class TownBuilder
         BuildTurnZones();
         ParkingBay bay = BuildParkingLot();
         BuildBuildings();
+        BuildPark();
         GameObject lightPools = BuildStreetLamps();
         NavMeshSurface navMesh = BakeWalkways();
 
@@ -206,6 +207,7 @@ public static partial class TownBuilder
         Mat("ReverseOn", Color.white, 0.6f, new Color(4f, 4f, 4f));
         Mat("StreetLamp", new Color(0.9f, 0.88f, 0.8f), 0.5f, Color.black);   // NightLights lights it
         Mat("Stone", new Color(0.72f, 0.7f, 0.66f), 0.3f);
+        Mat("Water", new Color(0.16f, 0.38f, 0.55f), 0.92f);
         // Parking lot life: trees, hedges, the accessible bay, the P sign
         Mat("Leaves", new Color(0.24f, 0.46f, 0.2f), 0.1f);
         Mat("LeavesDark", new Color(0.16f, 0.36f, 0.17f), 0.1f);
@@ -796,6 +798,7 @@ public static partial class TownBuilder
         Vector2 nearest = new Vector2(Mathf.Clamp(roundabout.x, r.xMin, r.xMax), Mathf.Clamp(roundabout.y, r.yMin, r.yMax));
         if (Vector2.Distance(nearest, roundabout) < 28f) return true;
         if (r.Overlaps(new Rect(-106f, -48f, 52f, 44f))) return true;   // parking lot
+        if (r.Overlaps(ParkArea)) return true;                           // the park
         foreach (Rect road in RoadRects) if (r.Overlaps(road)) return true;
         return false;
     }

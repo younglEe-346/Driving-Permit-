@@ -40,6 +40,7 @@ public class CarState : MonoBehaviour
         bool ok = Guard.Assigned(this, body, nameof(body))
                 & Guard.Assigned(this, turnSignals, nameof(turnSignals));
         if (!ok) enabled = false;
+        if (GetComponent<SkidMarks>() == null) gameObject.AddComponent<SkidMarks>();
     }
 
     void FixedUpdate()

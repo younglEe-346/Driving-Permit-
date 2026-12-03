@@ -3040,5 +3040,67 @@ namespace DrivingPermit.Tests
                                "Market Street is clear at z=" + z);
             Debug.Log($"[Test] north district: {farNorth} far-north and {middleNorth} middle buildings");
         }
+        [UnityTest]
+        public IEnumerator Town_life_umbrellas_in_rain_and_a_jump_at_a_fast_car()
+        {
+            var spawner = Object.FindFirstObjectByType<CivilianSpawner>();
+            var weather = Object.FindFirstObjectByType<WeatherSystem>();
+            Assert.IsNotNull(car.GetComponent<SkidMarks>(), "skid marks on the player's car");
+            yield return Place(new Vector3(8f, 0.7f, -150f), 0f);
+            Assert.IsTrue(UnityEngine.AI.NavMesh.SamplePosition(new Vector3(5.5f, 0f, -140f), out UnityEngine.AI.NavMeshHit hit, 30f, UnityEngine.AI.NavMesh.AllAreas));
+            GameObject go = Object.Instantiate(spawner.Prefabs[1], hit.position, Quaternion.identity);
+            var civ = go.GetComponent<Civilian>();
+            civ.Init(car, 5);
+            try
+            {
+                weather.ApplyNow(true);
+                yield return Frames(1.2f);
+                Assert.IsTrue(civ.UmbrellaUp, "umbrella up in the rain");
+                weather.ApplyNow(false);
+                yield return Frames(1.2f);
+                Assert.IsFalse(civ.UmbrellaUp, "umbrella down when it stops");
+
+                Vector3 pos = go.transform.position;
+                body.position = pos + new Vector3(-4f, 0.7f, -12f);
+                body.transform.position = body.position;
+                body.rotation = Quaternion.LookRotation(new Vector3(4f, 0f, 12f).normalized);
+                for (float t = 0f; t < 1.0f && !civ.Startled; t += Time.fixedDeltaTime)
+                {
+                    Hold(70f);
+                    yield return new WaitForFixedUpdate();
+                }
+                Assert.IsTrue(civ.Startled, "the pedestrian jumps away from a car doing 70 km/h at 5 m");
+            }
+            finally { weather.ApplyNow(false); Object.Destroy(go); }
+        }
+
+        [UnityTest]
+        public IEnumerator Traffic_honks_at_a_player_who_blocks_the_road()
+        {
+            yield return Place(new Vector3(-40f, 0.7f, -2f), 90f);      // stopped on the Boulevard, eastbound lane
+            int lane = LaneThrough(new Vector2(-100f, -2f), Vector2.right);
+            AICar ai = SpawnAI(lane, 20f, 30f);
+            bool honked = false;
+            for (float t = 0f; t < 25f && !honked; t += Time.fixedDeltaTime)
+            {
+                foreach (var a in ai.GetComponents<AudioSource>()) honked |= a.isPlaying && a.clip != null && a.clip.name == "AI horn";
+                yield return new WaitForFixedUpdate();
+            }
+            Object.Destroy(ai.gameObject);
+            Assert.IsTrue(honked, "the car behind honks after waiting");
+        }
+        [UnityTest]
+        public IEnumerator Park_has_a_pond_trees_and_walking_paths()
+        {
+            yield return null;
+            GameObject park = GameObject.Find("Park");
+            Assert.IsNotNull(park, "the park group");
+            Assert.IsNotNull(park.transform.Find("Pond water"), "a pond");
+            int trees = 0;
+            foreach (Transform t in park.transform) if (t.name == "Tree") trees++;
+            Assert.GreaterOrEqual(trees, 25, "trees");
+            Assert.IsTrue(UnityEngine.AI.NavMesh.SamplePosition(new Vector3(0f, 0f, 150f), out UnityEngine.AI.NavMeshHit hit, 1.5f, UnityEngine.AI.NavMesh.AllAreas),
+                          "the park path is walkable for civilians");
+        }
 }
 }

@@ -114,7 +114,42 @@ public class AICar : MonoBehaviour
     /// <summary>Roadblock: stand still where it is.</summary>
     public bool HoldStill { get; set; }
 
-    float odo, nextStop, dwell, lateral, wantLateral, passHold;
+    float odo, nextStop, dwell, lateral, wantLateral, passHold, nextHonk;
+    AudioSource horn;
+    static AudioClip hornClip;
+
+    /// <summary>Stuck behind the player's car for a few seconds: a short, polite honk.</summary>
+    void MaybeHonk()
+    {
+        if (emergency || WaitingSeconds < 3f || WaitingFor != "player's car" || Time.time < nextHonk) return;
+        nextHonk = Time.time + 5f + (float)random.NextDouble() * 4f;
+        if (horn == null)
+        {
+            horn = gameObject.AddComponent<AudioSource>();
+            horn.spatialBlend = 1f;
+            horn.rolloffMode = AudioRolloffMode.Linear;
+            horn.minDistance = 5f;
+            horn.maxDistance = 70f;
+            horn.volume = 0.5f;
+            horn.playOnAwake = false;
+            if (hornClip == null)
+            {
+                const int rate = 22050, n = rate * 4 / 10;
+                var data = new float[n];
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (float)rate, env = Mathf.Min(1f, i / 400f) * Mathf.Min(1f, (n - i) / 600f);
+                    data[i] = 0.35f * env * (Mathf.Sin(2f * Mathf.PI * 420f * t) + 0.8f * Mathf.Sin(2f * Mathf.PI * 530f * t));
+                }
+                hornClip = AudioClip.Create("AI horn", n, 1, rate, false);
+                hornClip.SetData(data, 0);
+            }
+            horn.clip = hornClip;
+        }
+        horn.pitch = 0.9f + (float)random.NextDouble() * 0.25f;
+        horn.Play();
+    }
+
 
     void Awake()
     {
@@ -210,6 +245,7 @@ public class AICar : MonoBehaviour
         int lens = night ? 1 : 0;
         if (lens != lensState) { lensState = lens; SetAll(headlampLenses, night); }
         Indicate(dt);
+        MaybeHonk();
         AnimateWheels(dt);
     }
 

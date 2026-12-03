@@ -31,6 +31,14 @@ public class Civilian : MonoBehaviour, IZebraWalker
     ZebraCrossing lastCrossing;
     float lastCrossingTime = -1000f;
 
+    // town life: jump at a horn or a very fast car, and put up an umbrella in the rain
+    CarInput carInput;
+    WeatherSystem weather;
+    Transform umbrella;
+    float baseSpeed, startledUntil;
+    public bool Startled => Time.time < startledUntil;
+    public bool UmbrellaUp => umbrella != null && umbrella.gameObject.activeSelf;
+
     public bool IsWaitingAtKerb { get; private set; }
     public bool IsOnCrossing => onCrossing != null;
     public Vector3 Position => transform.position;
@@ -51,7 +59,7 @@ public class Civilian : MonoBehaviour, IZebraWalker
         random = new System.Random(seed);
         thinkLeft = (float)random.NextDouble() * thinkInterval;   // spread the thinking over frames
         pauseLeft = Range(0f, maxPause);
-        agent.speed = Range(1.1f, 1.6f);
+        agent.speed = baseSpeed = Range(1.1f, 1.6f);
         agent.avoidancePriority = random.Next(30, 70);
     }
 
@@ -64,6 +72,7 @@ public class Civilian : MonoBehaviour, IZebraWalker
         if (!agent.isOnNavMesh) return;
 
         HoldAtKerb();
+        TownLife();
         if (IsWaitingAtKerb || agent.pathPending) return;
 
         bool arrived = !agent.hasPath || agent.remainingDistance <= agent.stoppingDistance + 0.3f;
@@ -72,6 +81,63 @@ public class Civilian : MonoBehaviour, IZebraWalker
         if (pauseLeft > 0f) return;
         pauseLeft = Range(minPause, maxPause);
         PickDestination();
+    }
+
+    void TownLife()
+    {
+        if (weather == null) weather = FindFirstObjectByType<WeatherSystem>();
+        bool rain = weather != null && weather.Raining;
+        if (rain && umbrella == null) umbrella = MakeUmbrella();
+        if (umbrella != null && umbrella.gameObject.activeSelf != rain) umbrella.gameObject.SetActive(rain);
+        float rainFactor = rain ? 1.35f : 1f;
+
+        if (car != null && onCrossing == null)
+        {
+            if (carInput == null) carInput = car.GetComponentInParent<CarInput>();
+            Vector3 d = car.Position - transform.position;
+            d.y = 0f;
+            float dist = d.magnitude;
+            bool horn = carInput != null && carInput.HornHeld && dist < 16f;
+            bool fast = Mathf.Abs(car.SpeedKmh) > 55f && dist < 6f;
+            if ((horn || fast) && !Startled && agent.isOnNavMesh)
+            {
+                startledUntil = Time.time + 3f;
+                Vector3 away = transform.position - d.normalized * 9f;
+                if (NavMesh.SamplePosition(away, out NavMeshHit hit, 4f, NavMesh.AllAreas) && Reachable(hit.position))
+                    agent.SetPath(walkPath);
+            }
+        }
+        agent.speed = (Startled ? baseSpeed * 2.1f : baseSpeed) * rainFactor;
+    }
+
+    Transform MakeUmbrella()
+    {
+        var root = new GameObject("Umbrella").transform;
+        root.SetParent(transform, false);
+        root.localPosition = new Vector3(0.18f, 0f, 0.05f);
+        Color[] colours = { new Color(0.85f, 0.15f, 0.15f), new Color(0.15f, 0.3f, 0.85f), new Color(0.1f, 0.1f, 0.12f), new Color(0.95f, 0.75f, 0.1f), new Color(0.15f, 0.6f, 0.3f) };
+        Color c = colours[random.Next(colours.Length)];
+        var block = new MaterialPropertyBlock();
+        block.SetColor("_BaseColor", c);
+        var stick = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        stick.name = "Stick";
+        stick.transform.SetParent(root, false);
+        stick.transform.localPosition = new Vector3(0f, 1.25f, 0f);
+        stick.transform.localScale = new Vector3(0.025f, 0.55f, 0.025f);
+        var canopy = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        canopy.name = "Canopy";
+        canopy.transform.SetParent(root, false);
+        canopy.transform.localPosition = new Vector3(0f, 1.82f, 0f);
+        canopy.transform.localScale = new Vector3(1.0f, 0.35f, 1.0f);
+        foreach (var go in new[] { stick, canopy })
+        {
+            Destroy(go.GetComponent<Collider>());
+            var r = go.GetComponent<Renderer>();
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.SetPropertyBlock(block);
+        }
+        root.gameObject.SetActive(false);
+        return root;
     }
 
     /// <summary>Stop at the kerb before stepping onto a crossing until it is safe and polite to go.</summary>
