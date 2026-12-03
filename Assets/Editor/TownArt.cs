@@ -288,16 +288,17 @@ public static class TownArt
             AssetDatabase.CreateAsset(profile, PostFxPath);
         }
         if (!profile.TryGet(out Bloom bloom)) { bloom = profile.Add<Bloom>(true); AssetDatabase.AddObjectToAsset(bloom, profile); }
-        bloom.threshold.Override(1.0f);
-        bloom.intensity.Override(0.7f);
+        bloom.threshold.Override(0.9f);      // tuned live over the MCP bridge: a little more sun glow
+        bloom.intensity.Override(0.9f);
         bloom.scatter.Override(0.65f);
         bloom.highQualityFiltering.Override(false);
         bloom.downscale.Override(BloomDownscaleMode.Quarter);
         if (!profile.TryGet(out Tonemapping tone)) { tone = profile.Add<Tonemapping>(true); AssetDatabase.AddObjectToAsset(tone, profile); }
         tone.mode.Override(TonemappingMode.Neutral);
         if (!profile.TryGet(out ColorAdjustments color)) { color = profile.Add<ColorAdjustments>(true); AssetDatabase.AddObjectToAsset(color, profile); }
-        color.saturation.Override(8f);
-        color.contrast.Override(6f);
+        color.saturation.Override(16f);      // richer colours, slightly warm
+        color.contrast.Override(12f);
+        color.colorFilter.Override(new Color(1f, 0.97f, 0.92f, 1f));
         if (!profile.TryGet(out Vignette vignette)) { vignette = profile.Add<Vignette>(true); AssetDatabase.AddObjectToAsset(vignette, profile); }
         vignette.intensity.Override(0.18f);
         EditorUtility.SetDirty(profile);
