@@ -124,6 +124,7 @@ public class DayNightCycle : MonoBehaviour
         RenderSettings.ambientEquatorColor = Color.Lerp(nightHorizon, Color.Lerp(dayHorizon, lowSunColor, lowSun * 0.3f), day);
         RenderSettings.ambientGroundColor = Color.Lerp(nightGround, dayGround, day);
         RenderSettings.fogColor = Color.Lerp(nightFog, dayFog, day);
+        if (sky != null && sky.HasProperty("_GroundColor")) sky.SetColor("_GroundColor", RenderSettings.fogColor);   // open sky below the floating island
         if (sky != null) sky.SetFloat("_Exposure", Mathf.Lerp(nightExposure, dayExposure, day) * (1f - 0.45f * Overcast));
         if (Overcast > 0.001f)
         {

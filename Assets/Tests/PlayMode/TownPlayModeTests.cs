@@ -803,7 +803,7 @@ namespace DrivingPermit.Tests
         [UnityTest]
         public IEnumerator Ai_traffic_spawns_on_the_lane_network()
         {
-            Assert.AreEqual(16, spawnedTraffic, "AI cars spawned");
+            Assert.AreEqual(20, spawnedTraffic, "AI cars spawned");
             Assert.Greater(network.LaneCount, 100, "lanes generated from the roads");
             int lights = 0, stops = 0;
             for (int i = 0; i < network.LaneCount; i++)

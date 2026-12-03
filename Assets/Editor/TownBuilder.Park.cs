@@ -31,6 +31,7 @@ public static partial class TownBuilder
             float x = ParkArea.xMin + 3f + (float)r.NextDouble() * (ParkArea.width - 6f);
             float z = ParkArea.yMin + 3f + (float)r.NextDouble() * (ParkArea.height - 6f);
             if (Mathf.Abs(z - 150f) < 3.2f || Mathf.Abs(z - 176f) < 3.2f || Mathf.Abs(x - 30f) < 3.2f || Mathf.Abs(x + 56f) < 3.2f) continue;
+            if (new Vector2(x - 8f, z - 163f).magnitude < 7f || (z > 168f && z < 176f && x > -52f && x < -28f)) continue;   // fountain, market stalls
             if (new Vector2((x - pond.x) / 15f, (z - pond.y) / 12f).sqrMagnitude < 1f) continue;
             Tree(p, new Vector3(x, 0f, z), r);
             placed++;

@@ -35,6 +35,7 @@ public static partial class TownBuilder
         Set(fuel, "switcher", switcher);
         Set(fuel, "car", car.State);
         Set(fuel, "pumpArea", pumpArea);
+        SetArray(fuel, "extraPumpAreas", new Object[] { pumpArea2 });
         fuel.enabled = false;
 
         // ---- mission marker: a tall soft beam, seen from far away

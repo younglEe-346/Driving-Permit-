@@ -103,6 +103,42 @@ public static class TownSnapshots
         EditorApplication.Exit(0);
     }
 
+    /// <summary>Round 5 map views (batch: -executeMethod TownSnapshots.CaptureIslandBatch).</summary>
+    public static void CaptureIslandBatch()
+    {
+        try { CaptureIsland(); EditorApplication.Exit(0); }
+        catch (System.Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
+    }
+
+    public static void CaptureIsland()
+    {
+        EditorSceneManager.OpenScene("Assets/Scenes/Town.unity", OpenSceneMode.Single);
+        string dir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Screenshots", "island"));
+        Directory.CreateDirectory(dir);
+        var go = new GameObject("Snapshot camera");
+        var cam = go.AddComponent<Camera>();
+        cam.farClipPlane = 1500f;
+        cam.clearFlags = CameraClearFlags.Skybox;
+        var urp = go.AddComponent<UniversalAdditionalCameraData>();
+        urp.renderPostProcessing = true;
+        urp.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+        RenderSettings.fog = false;
+        try
+        {
+            Shot(cam, dir, "a_island_side", new Vector3(0f, 60f, -620f), Quaternion.Euler(6f, 0f, 0f));
+            Shot(cam, dir, "b_island_corner", new Vector3(520f, 120f, -420f), Quaternion.Euler(14f, -50f, 0f));
+            Shot(cam, dir, "c_island_below", new Vector3(300f, -150f, -500f), Quaternion.Euler(-10f, -30f, 0f));
+            Shot(cam, dir, "d_top", new Vector3(0f, 520f, 40f), Quaternion.Euler(90f, 0f, 0f), ortho: 340f);
+            Shot(cam, dir, "e_tunnel_west", new Vector3(190f, 3f, -2f), Quaternion.Euler(4f, 90f, 0f));
+            Shot(cam, dir, "f_tunnel_east", new Vector3(300f, 4f, 2f), Quaternion.Euler(6f, -90f, 0f));
+            Shot(cam, dir, "g_bridge", new Vector3(2f, 7f, -165f), Quaternion.Euler(18f, 180f, 0f));
+            Shot(cam, dir, "h_station", new Vector3(190f, 6f, -4f), Quaternion.Euler(14f, 70f, 0f));
+            Shot(cam, dir, "i_park", new Vector3(8f, 14f, 140f), Quaternion.Euler(24f, 0f, 0f));
+            Shot(cam, dir, "j_shelter", new Vector3(-70f, 9f, -2f), Quaternion.Euler(40f, 0f, 0f));
+        }
+        finally { Object.DestroyImmediate(go); }
+    }
+
     static void Shot(Camera cam, string dir, string file, Vector3 pos, Quaternion rot, float ortho = 0f)
     {
         cam.transform.SetPositionAndRotation(pos, rot);

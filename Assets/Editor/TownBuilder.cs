@@ -112,6 +112,7 @@ public static partial class TownBuilder
         ParkingBay bay = BuildParkingLot();
         BuildBuildings();
         BuildPark();
+        BuildRound5Map();
         GameObject lightPools = BuildStreetLamps();
         NavMeshSurface navMesh = BakeWalkways();
 
@@ -208,6 +209,7 @@ public static partial class TownBuilder
         Mat("StreetLamp", new Color(0.9f, 0.88f, 0.8f), 0.5f, Color.black);   // NightLights lights it
         Mat("Stone", new Color(0.72f, 0.7f, 0.66f), 0.3f);
         Mat("Water", new Color(0.16f, 0.38f, 0.55f), 0.92f);
+        Round5Materials();
         // Parking lot life: trees, hedges, the accessible bay, the P sign
         Mat("Leaves", new Color(0.24f, 0.46f, 0.2f), 0.1f);
         Mat("LeavesDark", new Color(0.16f, 0.36f, 0.17f), 0.1f);
@@ -260,19 +262,19 @@ public static partial class TownBuilder
 
     static void BuildGround()
     {
-        Prim(PrimitiveType.Cube, "Ground", town, new Vector3(0f, -0.5f, 25f), new Vector3(600f, 1f, 500f), "Grass", keepCollider: true);
+        BuildGroundRound5();
     }
 
     // Road centre lines between junction boxes: centre line, pavements both sides, street lamps.
     static readonly List<(Vector2 a, Vector2 b)> Segments = new List<(Vector2, Vector2)>
     {
         // original town
-        (new Vector2(0f, -160f), new Vector2(0f, -104f)), (new Vector2(0f, -96f), new Vector2(0f, -4f)),
+        (new Vector2(0f, -250f), new Vector2(0f, -104f)), (new Vector2(0f, -96f), new Vector2(0f, -4f)),
         (new Vector2(0f, 4f), new Vector2(0f, 92f)),
-        (new Vector2(-200f, 0f), new Vector2(-164f, 0f)), (new Vector2(-156f, 0f), new Vector2(-129f, 0f)),
+        (new Vector2(-288f, 0f), new Vector2(-164f, 0f)), (new Vector2(-156f, 0f), new Vector2(-129f, 0f)),
         (new Vector2(-121f, 0f), new Vector2(-4f, 0f)),
         (new Vector2(4f, 0f), new Vector2(76f, 0f)), (new Vector2(84f, 0f), new Vector2(156f, 0f)),
-        (new Vector2(164f, 0f), new Vector2(200f, 0f)),
+        (new Vector2(164f, 0f), new Vector2(288f, 0f)),
         (new Vector2(18f, 110f), new Vector2(76f, 110f)), (new Vector2(84f, 110f), new Vector2(156f, 110f)),
         (new Vector2(-156f, 110f), new Vector2(-129f, 110f)), (new Vector2(-121f, 110f), new Vector2(-18f, 110f)),
         (new Vector2(160f, 4f), new Vector2(160f, 106f)), (new Vector2(-160f, 4f), new Vector2(-160f, 106f)),
@@ -299,8 +301,8 @@ public static partial class TownBuilder
         RoadRects.Clear();
 
         // Asphalt (overlapping at junctions, same material: no visible seam).
-        Asphalt(roads, "Avenue", new Vector2(0f, -160f), new Vector2(0f, 92f));
-        Asphalt(roads, "Boulevard", new Vector2(-200f, 0f), new Vector2(200f, 0f));
+        Asphalt(roads, "Avenue", new Vector2(0f, -250f), new Vector2(0f, 92f));
+        Asphalt(roads, "Boulevard", new Vector2(-288f, 0f), new Vector2(288f, 0f));
         Asphalt(roads, "Rue East", new Vector2(18f, 110f), new Vector2(164f, 110f));
         Asphalt(roads, "Rue West", new Vector2(-164f, 110f), new Vector2(-18f, 110f));
         Asphalt(roads, "East Street", new Vector2(160f, -104f), new Vector2(160f, 114f));
@@ -367,6 +369,10 @@ public static partial class TownBuilder
         Zone(z, 60, new Vector2(-80f, 0f), new Vector2(152f, 10f));
         Zone(z, 60, new Vector2(80f, 0f), new Vector2(152f, 10f));
         Zone(z, 60, new Vector2(182f, 0f), new Vector2(36f, 10f));
+        // round 5: highway beyond the town (tunnel in the east), Avenue over the river
+        Zone(z, 90, new Vector2(244f, 0f), new Vector2(88f, 10f));
+        Zone(z, 90, new Vector2(-244f, 0f), new Vector2(88f, 10f));
+        Zone(z, 50, new Vector2(0f, -207f), new Vector2(10f, 94f));
         Zone(z, 30, new Vector2(87f, 110f), new Vector2(138f, 10f));    // Rue East
         Zone(z, 30, new Vector2(-87f, 110f), new Vector2(138f, 10f));   // Rue West
         Zone(z, 50, new Vector2(160f, 55f), new Vector2(10f, 102f));    // East Street
@@ -412,6 +418,8 @@ public static partial class TownBuilder
             (30, new Vector2(85.5f, -92f), Vector3.forward), (30, new Vector2(74.5f, -8f), Vector3.back),
             (40, new Vector2(-119.5f, -92f), Vector3.forward), (40, new Vector2(-130.5f, -8f), Vector3.back),
             // North district
+            (90, new Vector2(205f, -5.5f), Vector3.right), (90, new Vector2(-205f, 5.5f), Vector3.left),
+            (50, new Vector2(5.5f, -250f), Vector3.back), (50, new Vector2(-5.5f, -168f), Vector3.forward),
             (50, new Vector2(-152f, 184.5f), Vector3.right), (50, new Vector2(152f, 195.5f), Vector3.left),
             (30, new Vector2(85.5f, 10f), Vector3.forward), (30, new Vector2(74.5f, 100f), Vector3.back),
             (40, new Vector2(-119.5f, 10f), Vector3.forward), (40, new Vector2(-130.5f, 100f), Vector3.back),
@@ -752,6 +760,7 @@ public static partial class TownBuilder
         Block(b, -195f, -150f, -8f, -108f);
         // North district (round 5): a row of blocks beyond the North Road
         Block(b, -195f, 200f, 195f, 270f);
+        OuterBlocks(b);
         TownArt.EndBuildings();
     }
 
@@ -800,6 +809,7 @@ public static partial class TownBuilder
         if (r.Overlaps(new Rect(-106f, -48f, 52f, 44f))) return true;   // parking lot
         if (r.Overlaps(ParkArea)) return true;                           // the park
         foreach (Rect road in RoadRects) if (r.Overlaps(road)) return true;
+        if (r.Overlaps(HillArea) || r.Overlaps(StationArea) || r.Overlaps(RiverRect)) return true;
         return false;
     }
 
@@ -1175,11 +1185,11 @@ public static partial class TownBuilder
         var spawner = civRoot.AddComponent<CivilianSpawner>();
         Set(spawner, "car", car.State);
         SetArray(spawner, "prefabs", TownArt.CivilianPrefabs(0));
-        SetI(spawner, "count", 40);
+        SetI(spawner, "count", 48);
         SetRect(spawner, "area", new Rect(-190f, -160f, 380f, 350f));
 
         // Step 4 (driving simulator): AI traffic on a lane network generated from the road segments.
-        TrafficBuilder.Build(root.transform, Segments, car.State, rig.DayNight, zonesLayer, wheelsLayer, minimapLayer, 16);
+        TrafficBuilder.Build(root.transform, Segments, car.State, rig.DayNight, zonesLayer, wheelsLayer, minimapLayer, 20);
         return rig;
     }
 

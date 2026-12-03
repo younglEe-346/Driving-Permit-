@@ -12,6 +12,8 @@ public class FuelSystem : MonoBehaviour
     [SerializeField] CarState car;
     [Tooltip("Pump area of the fuel station (a trigger box).")]
     [SerializeField] Collider pumpArea;
+    [Tooltip("More petrol stations (the highway one).")]
+    [SerializeField] Collider[] extraPumpAreas;
     [SerializeField] float[] tankLitres = { 45f, 120f, 14f };
     [Tooltip("Makes fuel run out faster than in life, so the station gets used (x times).")]
     [SerializeField] float consumptionScale = 12f;
@@ -35,6 +37,14 @@ public class FuelSystem : MonoBehaviour
         CarInput.ThrottleScale = 1f;
     }
 
+    bool AtPump(Vector3 p)
+    {
+        if (pumpArea != null && pumpArea.bounds.Contains(p)) return true;
+        if (extraPumpAreas != null)
+            foreach (Collider c in extraPumpAreas) if (c != null && c.bounds.Contains(p)) return true;
+        return false;
+    }
+
     void OnDisable() => CarInput.ThrottleScale = 1f;
 
     /// <summary>Tests: set the current vehicle's tank (0..1).</summary>
@@ -52,7 +62,7 @@ public class FuelSystem : MonoBehaviour
         float load = drive != null ? drive.EngineLoad : 0f;
         litres[i] = Mathf.Max(0f, litres[i] - Scoring.FuelUsed(load, car.SpeedKmh, Time.deltaTime) * consumptionScale);
 
-        Refuelling = pumpArea != null && Mathf.Abs(car.SpeedKmh) < 2f && pumpArea.bounds.Contains(car.transform.position);
+        Refuelling = Mathf.Abs(car.SpeedKmh) < 2f && AtPump(car.transform.position);
         if (Refuelling) litres[i] = Mathf.Min(tankLitres[i], litres[i] + fillLitresPerSecond * Time.deltaTime);
         // an empty tank: no power (the car can still roll and brake)
         CarInput.ThrottleScale = litres[i] > 0f ? 1f : 0f;
