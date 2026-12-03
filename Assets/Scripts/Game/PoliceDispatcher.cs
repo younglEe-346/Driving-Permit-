@@ -58,7 +58,7 @@ public class PoliceDispatcher : MonoBehaviour
         {
             if (Application.isBatchMode && !AllowInTests && !GameSession.Autoplay) return false;
             var mode = ModeDirector.Instance != null ? ModeDirector.Instance.Mode : GameSession.Mode.Exam;
-            return (mode == GameSession.Mode.FreeDrive && GameSession.RoadEvents) || AllowInTests;
+            return (mode == GameSession.Mode.FreeDrive && GameSession.RoadEvents && GameSession.FreeDriveEmergency) || AllowInTests;
         }
     }
 

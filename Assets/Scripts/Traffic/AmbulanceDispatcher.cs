@@ -46,7 +46,9 @@ public class AmbulanceDispatcher : MonoBehaviour
         if (mode == GameSession.Mode.Mission) enabled = false;
     }
 
-    bool Allowed => !Application.isBatchMode || GameSession.Autoplay || AllowInTests;
+    // free drive is calm unless the player turned the emergency vehicles on in the settings
+    bool Allowed => (!Application.isBatchMode || GameSession.Autoplay || AllowInTests)
+                    && (AllowInTests || ModeDirector.Instance == null || ModeDirector.Instance.Mode != GameSession.Mode.FreeDrive || GameSession.FreeDriveEmergency);
 
     void Update()
     {

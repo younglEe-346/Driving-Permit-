@@ -79,6 +79,13 @@ public static class GameSession
         set { PlayerPrefs.SetInt("dp.events", value ? 1 : 0); Changed(); }
     }
 
+    /// <summary>Police and ambulance in free drive. Off by default so free drive is calm (the exam keeps its ambulance).</summary>
+    public static bool FreeDriveEmergency
+    {
+        get => Autoplay || PlayerPrefs.GetInt("dp.freeems", 0) == 1;
+        set { PlayerPrefs.SetInt("dp.freeems", value ? 1 : 0); Changed(); }
+    }
+
     public static bool Voice
     {
         get => PlayerPrefs.GetInt("dp.voice", 1) == 1;

@@ -17,8 +17,10 @@ public class CarDamage : MonoBehaviour
     [SerializeField] float fullDamageKmh = 90f;
     [SerializeField] float minImpactKmh = 6f;
     [SerializeField, Range(0f, 1f)] float maxPowerLoss = 0.5f;
-    [SerializeField] float dentRadius = 0.7f;
-    [SerializeField] float maxDentDepth = 0.18f;
+    [SerializeField] float dentRadius = 0.9f;
+    [SerializeField] float maxDentDepth = 0.32f;
+    [Tooltip("Steering drift (torque) at full damage and 70 km/h.")]
+    [SerializeField] float pullTorque = 700f;
 
     public float Damage01 { get; private set; }
     public int Dents { get; private set; }
@@ -45,10 +47,29 @@ public class CarDamage : MonoBehaviour
     void OnEnable() { if (collisions != null) collisions.Hit += OnHit; }
     void OnDisable() { if (collisions != null) collisions.Hit -= OnHit; CarInput.DamageScale = 1f; }
 
+    float lastHitAt = -10f;
+    float pull;   // + the car drifts right, - left (the side that was hit)
+
+    void FixedUpdate()
+    {
+        // a bent front end: the car wanders towards the damaged side, more the faster you go
+        if (Damage01 < 0.2f || body == null) return;
+        float v = Mathf.Clamp01(Vector3.Dot(body.linearVelocity, body.transform.forward) * 3.6f / 70f);
+        body.AddTorque(Vector3.up * pull * Damage01 * v * pullTorque, ForceMode.Force);
+    }
+
     void OnHit(CarHit hit)
     {
         if (hit.ImpactKmh < minImpactKmh) return;
-        float add = Mathf.Clamp((hit.ImpactKmh - minImpactKmh) / fullDamageKmh, 0f, 0.45f);
+        // one crash = one hit: a wall made of several colliders or a bounce must not stack the damage
+        if (Time.time - lastHitAt < 0.5f) return;
+        lastHitAt = Time.time;
+        // damage follows the crash energy (speed squared): a 15 km/h tap barely marks the paint,
+        // 40 km/h is a real dent, 80 km/h is a write-off
+        float k = hit.ImpactKmh / 70f;
+        float add = Mathf.Clamp(0.6f * k * k, 0.005f, 0.5f);
+        Vector3 local = body != null ? body.transform.InverseTransformPoint(hit.Point) : Vector3.zero;
+        if (Mathf.Abs(local.x) > 0.2f) pull = Mathf.Clamp(pull + Mathf.Sign(local.x) * (local.z > 0f ? 1f : 0.4f) * Mathf.Clamp01(add * 4f), -1f, 1f);
         if (hit.Other.GetComponentInParent<RunningChild>() != null || hit.Other.GetComponent<Cone>() != null) add *= 0.1f;
         AICar ai = hit.Other.GetComponentInParent<AICar>();
         if (ai != null) ai.StopAfterHit(6f);
@@ -60,7 +81,7 @@ public class CarDamage : MonoBehaviour
     {
         Damage01 = Mathf.Clamp01(Damage01 + amount);
         CarInput.DamageScale = 1f - maxPowerLoss * Damage01;
-        Dent(worldPoint, Mathf.Clamp01(amount / 0.3f) * maxDentDepth);
+        Dent(worldPoint, Mathf.Clamp01(amount / 0.25f) * maxDentDepth);
         UpdateSmoke();
         UpdateLook();
         if (DriverHud.Instance != null) DriverHud.Instance.Damage01 = Damage01;
@@ -72,6 +93,7 @@ public class CarDamage : MonoBehaviour
     public void Repair()
     {
         Damage01 = 0f;
+        pull = 0f;
         CarInput.DamageScale = 1f;
         UpdateSmoke();
         UpdateLook();
@@ -204,7 +226,9 @@ public class DentedMesh : MonoBehaviour
             float dist = Vector3.Distance(verts[i], p);
             if (dist > r) continue;
             float k = 1f - dist / r;
-            verts[i] += dir * d * k * k;
+            // crumpled, not a smooth dimple: the push varies from vertex to vertex
+            float crumple = 0.55f + 0.9f * Mathf.PerlinNoise(verts[i].x * 9f + 31f, verts[i].y * 9f + verts[i].z * 9f);
+            verts[i] += dir * d * k * k * crumple;
             moved = true;
         }
         if (!moved) return false;

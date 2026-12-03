@@ -166,6 +166,8 @@ public class GameMenu : MonoBehaviour
             () => GameSession.ManualGears = !GameSession.ManualGears);
         Add(() => $"{GameSession.T("Road events (flat tyre, child, police)", "Imprévus (crevaison, enfant, police)")}:  <b>{(GameSession.RoadEvents ? GameSession.T("On", "Oui") : GameSession.T("Off", "Non"))}</b>",
             () => GameSession.RoadEvents = !GameSession.RoadEvents);
+        Add(() => $"{GameSession.T("Police and ambulance in free drive", "Police et ambulance en conduite libre")}:  <b>{(GameSession.FreeDriveEmergency ? GameSession.T("On", "Oui") : GameSession.T("Off", "Non"))}</b>",
+            () => GameSession.FreeDriveEmergency = !GameSession.FreeDriveEmergency);
         Add(() => $"{GameSession.T("Wheel pedals", "Pédalier du volant")}:  <b>{(PedalSetup.Configured ? GameSession.T("Set — click to set again", "Réglé — cliquez pour refaire") : GameSession.T("Not set — click to set up", "Non réglé — cliquez pour régler"))}</b>",
             () => { if (PedalSetup.Instance != null) { CloseMenu(); Time.timeScale = 1f; PedalSetup.Instance.Calibrate(); } });
         Add(() => GameSession.T("Back", "Retour"), backTo);

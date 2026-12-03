@@ -28,22 +28,30 @@ public class EmergencyVehicle : MonoBehaviour
         siren.loop = true;
         siren.spatialBlend = 1f;
         siren.rolloffMode = AudioRolloffMode.Linear;
-        siren.minDistance = 10f;
-        siren.maxDistance = 170f;
-        siren.dopplerLevel = 0.6f;
-        siren.volume = 0.8f;
+        siren.minDistance = 6f;
+        siren.maxDistance = 75f;            // heard on your street, not across the whole town
+        siren.dopplerLevel = 0.25f;         // less warble when it passes
+        siren.volume = 0f;                  // fades in (see Update)
         siren.playOnAwake = false;
+        var soften = gameObject.AddComponent<AudioLowPassFilter>();   // takes the harsh edge off
+        soften.cutoffFrequency = 2200f;
     }
 
     void OnEnable()
     {
         siren.time = Random.Range(0f, 1.9f);
+        fade = 0f;
         siren.Play();
         // solid on purpose: the player's car hits it like any other car
     }
 
+    float fade;
+    const float TargetVolume = 0.22f;
+
     void Update()
     {
+        fade = Mathf.MoveTowards(fade, 1f, Time.deltaTime / 2.5f);
+        siren.volume = TargetVolume * fade;
         t += Time.deltaTime * flashesPerSecond;
         int s = (int)t % 2;
         if (s == state) return;
@@ -76,8 +84,8 @@ public class EmergencyVehicle : MonoBehaviour
                     * (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((Mathf.Repeat(tt, 1f) - 0.97f) / 0.03f)));
             float f = Mathf.Lerp(435f, 580f, k);
             phase += 2 * Mathf.PI * f / rate;
-            float w = Mathf.Sin((float)phase) + 0.35f * Mathf.Sin((float)(3 * phase)) + 0.15f * Mathf.Sin((float)(5 * phase));
-            data[i] = 0.45f * w;
+            float w = Mathf.Sin((float)phase) + 0.12f * Mathf.Sin((float)(2 * phase)) + 0.06f * Mathf.Sin((float)(3 * phase));   // nearly a pure tone: not buzzy
+            data[i] = 0.4f * w;
         }
         var clip = AudioClip.Create("Siren", n, 1, rate, false);
         clip.SetData(data, 0);
