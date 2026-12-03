@@ -47,7 +47,7 @@ namespace DrivingPermit.Tests
             // Wandering civilians would make the exam tests random: count them, then remove them.
             var spawner = Object.FindFirstObjectByType<CivilianSpawner>();
             spawnedCivilians = spawner != null ? spawner.Spawned : -1;
-            foreach (Civilian c in Object.FindObjectsByType<Civilian>(FindObjectsSortMode.None)) Object.Destroy(c.gameObject);
+            foreach (Civilian c in Object.FindObjectsByType<Civilian>(FindObjectsSortMode.None)) { if (c.Standing) standingCivilians++; Object.Destroy(c.gameObject); }
             // Same for the AI traffic: count it, keep one car (switched off) as a template for the traffic tests.
             network = Object.FindFirstObjectByType<TrafficNetwork>();
             traffic = Object.FindFirstObjectByType<TrafficSpawner>();
@@ -60,7 +60,7 @@ namespace DrivingPermit.Tests
             yield return Simulate(1f);
         }
 
-        int spawnedCivilians;
+        int spawnedCivilians, standingCivilians;
         int spawnedTraffic;
         TrafficNetwork network;
         TrafficSpawner traffic;
@@ -122,7 +122,8 @@ namespace DrivingPermit.Tests
         TrafficLight NorthboundLight()
         {
             return Object.FindObjectsByType<TrafficLightLine>(FindObjectsSortMode.None)
-                         .First(l => Vector3.Dot(l.transform.forward, Vector3.forward) > 0.9f).Light;
+                         .Where(l => Vector3.Dot(l.transform.forward, Vector3.forward) > 0.9f)
+                         .OrderBy(l => Vector3.Distance(l.transform.position, new Vector3(2f, 1.5f, -4.75f))).First().Light;
         }
 
         // ---------------------------------------------------------------- tests
@@ -813,8 +814,8 @@ namespace DrivingPermit.Tests
                 if (l.trafficLight != null) lights++;
                 if (l.stopSign) stops++;
             }
-            Assert.AreEqual(4, lights, "the 4 approaches of the crossroad");
-            Assert.AreEqual(18, stops, "the 10 original + 8 north-district STOP lines");
+            Assert.AreEqual(8, lights, "the 4 approaches of each of the two signalised crossroads");
+            Assert.AreEqual(16, stops, "the 10 original + 6 north-district STOP lines (Market Street / Rue has lights now)");
             yield return null;
         }
 
@@ -3101,6 +3102,109 @@ namespace DrivingPermit.Tests
             Assert.GreaterOrEqual(trees, 25, "trees");
             Assert.IsTrue(UnityEngine.AI.NavMesh.SamplePosition(new Vector3(0f, 0f, 150f), out UnityEngine.AI.NavMeshHit hit, 1.5f, UnityEngine.AI.NavMesh.AllAreas),
                           "the park path is walkable for civilians");
+        }
+
+        [UnityTest]
+        public IEnumerator Bus_stops_have_shelters_and_waiting_queues()
+        {
+            yield return null;
+            int shelters = 0;
+            foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)) if (t.name == "bus_shelter") shelters++;
+            Assert.GreaterOrEqual(shelters, 8, "bus shelters");
+            Assert.GreaterOrEqual(Object.FindObjectsByType<BusStop>(FindObjectsSortMode.None).Length, 8, "queue spots");
+            Assert.GreaterOrEqual(standingCivilians, 16, "people waiting at the stops");
+        }
+
+        [UnityTest]
+        public IEnumerator Crash_darkens_the_body_breaks_a_headlamp_and_a_hit_car_stops_with_hazards()
+        {
+            var damage = Object.FindFirstObjectByType<CarDamage>();
+            var lights = Object.FindFirstObjectByType<Headlights>();
+            Assert.IsNotNull(damage, "CarDamage");
+            Assert.IsNotNull(lights, "Headlights");
+            damage.Repair();
+            damage.Apply(0.6f, car.Position + car.Forward * 2f);
+            yield return null;
+            Assert.AreEqual(1, lights.Broken, "one headlamp smashed past half damage");
+            damage.Apply(0.3f, car.Position + car.Forward * 2f);
+            Assert.AreEqual(2, lights.Broken, "both smashed when nearly wrecked");
+            damage.Repair();
+            Assert.AreEqual(0, lights.Broken, "the garage fixes the lamps");
+
+            yield return Place(new Vector3(-40f, 0.7f, -2f), 90f);
+            int lane = LaneThrough(new Vector2(-100f, 2f), Vector2.left);
+            AICar ai = SpawnAI(lane, 60f, 30f);
+            yield return Simulate(0.5f);
+            ai.StopAfterHit(7f);
+            yield return Simulate(4.5f);
+            Vector3 p1 = ai.transform.position;
+            yield return Simulate(0.6f);
+            Assert.IsTrue(ai.HazardsOn, "hazards while it waits");
+            Assert.Less(Vector3.Distance(p1, ai.transform.position), 0.8f, "it has stopped (it was doing 30 km/h)");
+            yield return Simulate(3f);
+            Assert.IsFalse(ai.HazardsOn, "hazards off, it drives on");
+            Object.Destroy(ai.gameObject);
+        }
+
+        [UnityTest]
+        public IEnumerator Market_street_crossing_has_its_own_traffic_lights()
+        {
+            yield return null;
+            var near = Object.FindObjectsByType<TrafficLightLine>(FindObjectsSortMode.None)
+                             .Where(l => Vector3.Distance(l.transform.position, new Vector3(80f, 0f, 110f)) < 12f).ToArray();
+            Assert.AreEqual(4, near.Length, "four approaches with a light each");
+            Assert.AreEqual(4, near.Select(l => l.Light).Distinct().Count(), "one light per approach");
+        }
+
+        [UnityTest]
+        public IEnumerator Police_catch_up_with_a_fast_car_and_stop_right_behind_it_when_it_stops()
+        {
+            var police = Object.FindFirstObjectByType<PoliceDispatcher>();
+            PoliceDispatcher.AllowInTests = true;
+            try
+            {
+                yield return Place(new Vector3(-150f, 0.7f, -2f), 90f);
+                Assert.IsTrue(police.Pursue("test", 1, 500), "chase starts");
+                float closest = 999f;
+                for (float t = 0f; t < 16f; t += Time.fixedDeltaTime)        // 60 km/h: they must close the 60 m
+                {
+                    Hold(60f);
+                    if (police.Current != null) closest = Mathf.Min(closest, Vector3.Distance(police.Current.transform.position, car.Position));
+                    yield return new WaitForFixedUpdate();
+                }
+                Assert.Less(closest, 20f, "the police car caught up");
+                for (float t = 0f; t < 15f && !police.Busted; t += Time.fixedDeltaTime)
+                {
+                    Hold(0f);
+                    yield return new WaitForFixedUpdate();
+                }
+                Assert.IsTrue(police.Busted, "they stopped next to the stopped car");
+                float d = Vector3.Distance(police.Current.transform.position, car.Position);
+                Assert.Less(d, 16f, "close to the car, not driving past");
+                yield return Simulate(1f);
+                Assert.Less(police.Current.Speed, 0.3f, "and they stay there (held still)");
+            }
+            finally { PoliceDispatcher.AllowInTests = false; CarInput.LockedUntil = 0f; }
+        }
+
+        [UnityTest]
+        public IEnumerator Losing_the_police_shows_a_countdown_then_ends_the_chase()
+        {
+            var police = Object.FindFirstObjectByType<PoliceDispatcher>();
+            PoliceDispatcher.AllowInTests = true;
+            try
+            {
+                yield return Place(new Vector3(-150f, 0.7f, -2f), 90f);
+                Assert.IsTrue(police.Pursue("test", 1, 500), "chase starts");
+                yield return Place(new Vector3(280f, 0.7f, 150f), 0f);        // far away on the highway ring
+                yield return Simulate(2.5f);
+                Assert.GreaterOrEqual(police.EvadeLeft, 0f, "the countdown runs while they are out of reach");
+                Assert.Less(police.EvadeLeft, 10f);
+                for (float t = 0f; t < 14f && police.Active; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                Assert.IsFalse(police.Active, "you lost them");
+                Assert.IsTrue(police.Escaped);
+            }
+            finally { PoliceDispatcher.AllowInTests = false; CarInput.LockedUntil = 0f; }
         }
 }
 }

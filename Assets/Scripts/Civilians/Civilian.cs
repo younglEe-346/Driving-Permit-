@@ -39,6 +39,20 @@ public class Civilian : MonoBehaviour, IZebraWalker
     public bool Startled => Time.time < startledUntil;
     public bool UmbrellaUp => umbrella != null && umbrella.gameObject.activeSelf;
 
+    // waiting at a bus stop: stays on the spot (and comes back after a scare)
+    Vector3 home;
+    Quaternion homeFacing;
+    public bool Standing { get; private set; }
+
+    /// <summary>Wait here, facing the road (bus stop queue).</summary>
+    public void StandAt(Vector3 position, Quaternion facing)
+    {
+        Standing = true;
+        home = position;
+        homeFacing = facing;
+        transform.rotation = facing;
+    }
+
     public bool IsWaitingAtKerb { get; private set; }
     public bool IsOnCrossing => onCrossing != null;
     public Vector3 Position => transform.position;
@@ -71,6 +85,16 @@ public class Civilian : MonoBehaviour, IZebraWalker
         if (random == null) Init(null, GetInstanceID());
         if (!agent.isOnNavMesh) return;
 
+        if (Standing)
+        {
+            TownLife();
+            if (!Startled && !agent.pathPending)
+            {
+                if ((transform.position - home).sqrMagnitude > 0.5f) { if (!agent.hasPath || agent.remainingDistance < 0.3f) agent.SetDestination(home); }
+                else { agent.ResetPath(); transform.rotation = homeFacing; }
+            }
+            return;
+        }
         HoldAtKerb();
         TownLife();
         if (IsWaitingAtKerb || agent.pathPending) return;

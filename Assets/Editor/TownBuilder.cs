@@ -120,6 +120,7 @@ public static partial class TownBuilder
         Require(actions, ActionsPath);
 
         CarRig car = SetupCar(actions);
+        foreach (BusStop stop in busStops) Set(stop, "car", car.State);
         foreach (Pedestrian p in town.GetComponentsInChildren<Pedestrian>(true)) Set(p, "car", car.State);   // zebra pedestrians wait for it
         SetupCamera(car);
         ExamRig exam = SetupExam(car, bay, actions, out SessionInput session);
@@ -269,12 +270,12 @@ public static partial class TownBuilder
     static readonly List<(Vector2 a, Vector2 b)> Segments = new List<(Vector2, Vector2)>
     {
         // original town
-        (new Vector2(0f, -250f), new Vector2(0f, -104f)), (new Vector2(0f, -96f), new Vector2(0f, -4f)),
+        (new Vector2(0f, -160f), new Vector2(0f, -104f)), (new Vector2(0f, -96f), new Vector2(0f, -4f)),
         (new Vector2(0f, 4f), new Vector2(0f, 92f)),
-        (new Vector2(-288f, 0f), new Vector2(-164f, 0f)), (new Vector2(-156f, 0f), new Vector2(-129f, 0f)),
+        (new Vector2(-292f, 0f), new Vector2(-164f, 0f)), (new Vector2(-156f, 0f), new Vector2(-129f, 0f)),
         (new Vector2(-121f, 0f), new Vector2(-4f, 0f)),
         (new Vector2(4f, 0f), new Vector2(76f, 0f)), (new Vector2(84f, 0f), new Vector2(156f, 0f)),
-        (new Vector2(164f, 0f), new Vector2(288f, 0f)),
+        (new Vector2(164f, 0f), new Vector2(292f, 0f)),
         (new Vector2(18f, 110f), new Vector2(76f, 110f)), (new Vector2(84f, 110f), new Vector2(156f, 110f)),
         (new Vector2(-156f, 110f), new Vector2(-129f, 110f)), (new Vector2(-121f, 110f), new Vector2(-18f, 110f)),
         (new Vector2(160f, 4f), new Vector2(160f, 106f)), (new Vector2(-160f, 4f), new Vector2(-160f, 106f)),
@@ -283,6 +284,14 @@ public static partial class TownBuilder
         (new Vector2(4f, -100f), new Vector2(76f, -100f)), (new Vector2(84f, -100f), new Vector2(156f, -100f)),
         (new Vector2(160f, -96f), new Vector2(160f, -4f)), (new Vector2(-160f, -96f), new Vector2(-160f, -4f)),
         (new Vector2(80f, -96f), new Vector2(80f, -4f)), (new Vector2(-125f, -96f), new Vector2(-125f, -4f)),
+        // highway ring (round 5): the Boulevard tunnel road joins it, so no road ends at the island's edge
+        (new Vector2(296f, -241f), new Vector2(296f, -4f)), (new Vector2(296f, 4f), new Vector2(296f, 106f)), (new Vector2(296f, 114f), new Vector2(296f, 316f)),
+        (new Vector2(-296f, -241f), new Vector2(-296f, -4f)), (new Vector2(-296f, 4f), new Vector2(-296f, 186f)), (new Vector2(-296f, 194f), new Vector2(-296f, 316f)),
+        (new Vector2(-292f, -245f), new Vector2(292f, -245f)),
+        (new Vector2(-292f, 320f), new Vector2(-129f, 320f)), (new Vector2(-121f, 320f), new Vector2(76f, 320f)), (new Vector2(84f, 320f), new Vector2(292f, 320f)),
+        // roads added from the player's map sketch: Mill and Market Street on to the north ring, North Road west to the ring (bridge), Rue East to the ring
+        (new Vector2(-125f, 194f), new Vector2(-125f, 316f)), (new Vector2(80f, 194f), new Vector2(80f, 316f)),
+        (new Vector2(-292f, 190f), new Vector2(-164f, 190f)), (new Vector2(164f, 110f), new Vector2(292f, 110f)),
         // north district (round 5): Market and Mill Street run on through the town to a new North Road
         (new Vector2(80f, 4f), new Vector2(80f, 106f)), (new Vector2(80f, 114f), new Vector2(80f, 186f)),
         (new Vector2(-125f, 4f), new Vector2(-125f, 106f)), (new Vector2(-125f, 114f), new Vector2(-125f, 186f)),
@@ -301,8 +310,12 @@ public static partial class TownBuilder
         RoadRects.Clear();
 
         // Asphalt (overlapping at junctions, same material: no visible seam).
-        Asphalt(roads, "Avenue", new Vector2(0f, -250f), new Vector2(0f, 92f));
-        Asphalt(roads, "Boulevard", new Vector2(-288f, 0f), new Vector2(288f, 0f));
+        Asphalt(roads, "Avenue", new Vector2(0f, -160f), new Vector2(0f, 92f));
+        Asphalt(roads, "Boulevard", new Vector2(-296f, 0f), new Vector2(296f, 0f));
+        Asphalt(roads, "Highway East", new Vector2(296f, -245f), new Vector2(296f, 320f));
+        Asphalt(roads, "Highway West", new Vector2(-296f, -245f), new Vector2(-296f, 320f));
+        Asphalt(roads, "Highway South", new Vector2(-296f, -245f), new Vector2(296f, -245f));
+        Asphalt(roads, "Highway North", new Vector2(-296f, 320f), new Vector2(296f, 320f));
         Asphalt(roads, "Rue East", new Vector2(18f, 110f), new Vector2(164f, 110f));
         Asphalt(roads, "Rue West", new Vector2(-164f, 110f), new Vector2(-18f, 110f));
         Asphalt(roads, "East Street", new Vector2(160f, -104f), new Vector2(160f, 114f));
@@ -310,11 +323,12 @@ public static partial class TownBuilder
         Asphalt(roads, "South Road", new Vector2(-164f, -100f), new Vector2(164f, -100f));
         Asphalt(roads, "Market Street", new Vector2(80f, -100f), new Vector2(80f, 0f));
         Asphalt(roads, "Mill Street", new Vector2(-125f, -100f), new Vector2(-125f, 0f));
-        Asphalt(roads, "Market Street North", new Vector2(80f, 0f), new Vector2(80f, 190f));
-        Asphalt(roads, "Mill Street North", new Vector2(-125f, 0f), new Vector2(-125f, 190f));
+        Asphalt(roads, "Market Street North", new Vector2(80f, 0f), new Vector2(80f, 320f));
+        Asphalt(roads, "Mill Street North", new Vector2(-125f, 0f), new Vector2(-125f, 320f));
         Asphalt(roads, "East Street North", new Vector2(160f, 110f), new Vector2(160f, 194f));
         Asphalt(roads, "West Street North", new Vector2(-160f, 110f), new Vector2(-160f, 194f));
-        Asphalt(roads, "North Road", new Vector2(-164f, 190f), new Vector2(164f, 190f));
+        Asphalt(roads, "North Road", new Vector2(-296f, 190f), new Vector2(164f, 190f));
+        Asphalt(roads, "Rue East extension", new Vector2(164f, 110f), new Vector2(296f, 110f));
 
         foreach (var (a, b) in Segments)
         {
@@ -370,9 +384,16 @@ public static partial class TownBuilder
         Zone(z, 60, new Vector2(80f, 0f), new Vector2(152f, 10f));
         Zone(z, 60, new Vector2(182f, 0f), new Vector2(36f, 10f));
         // round 5: highway beyond the town (tunnel in the east), Avenue over the river
-        Zone(z, 90, new Vector2(244f, 0f), new Vector2(88f, 10f));
-        Zone(z, 90, new Vector2(-244f, 0f), new Vector2(88f, 10f));
-        Zone(z, 50, new Vector2(0f, -207f), new Vector2(10f, 94f));
+        Zone(z, 90, new Vector2(246f, 0f), new Vector2(92f, 10f));
+        Zone(z, 90, new Vector2(-246f, 0f), new Vector2(92f, 10f));
+        Zone(z, 90, new Vector2(296f, 38f), new Vector2(10f, 572f));       // highway ring
+        Zone(z, 90, new Vector2(-296f, 38f), new Vector2(10f, 572f));
+        Zone(z, 90, new Vector2(0f, -245f), new Vector2(584f, 10f));
+        Zone(z, 90, new Vector2(0f, 320f), new Vector2(600f, 10f));
+        Zone(z, 40, new Vector2(-125f, 255f), new Vector2(10f, 124f));      // Mill / Market Street on to the ring
+        Zone(z, 30, new Vector2(80f, 255f), new Vector2(10f, 124f));
+        Zone(z, 50, new Vector2(-230f, 190f), new Vector2(132f, 10f));      // North Road west (bridge)
+        Zone(z, 50, new Vector2(230f, 110f), new Vector2(132f, 10f));       // Rue East extension
         Zone(z, 30, new Vector2(87f, 110f), new Vector2(138f, 10f));    // Rue East
         Zone(z, 30, new Vector2(-87f, 110f), new Vector2(138f, 10f));   // Rue West
         Zone(z, 50, new Vector2(160f, 55f), new Vector2(10f, 102f));    // East Street
@@ -419,7 +440,6 @@ public static partial class TownBuilder
             (40, new Vector2(-119.5f, -92f), Vector3.forward), (40, new Vector2(-130.5f, -8f), Vector3.back),
             // North district
             (90, new Vector2(205f, -5.5f), Vector3.right), (90, new Vector2(-205f, 5.5f), Vector3.left),
-            (50, new Vector2(5.5f, -250f), Vector3.back), (50, new Vector2(-5.5f, -168f), Vector3.forward),
             (50, new Vector2(-152f, 184.5f), Vector3.right), (50, new Vector2(152f, 195.5f), Vector3.left),
             (30, new Vector2(85.5f, 10f), Vector3.forward), (30, new Vector2(74.5f, 100f), Vector3.back),
             (40, new Vector2(-119.5f, 10f), Vector3.forward), (40, new Vector2(-130.5f, 100f), Vector3.back),
@@ -502,7 +522,15 @@ public static partial class TownBuilder
 
     static TrafficLight[] BuildTrafficLights()
     {
-        Transform t = Group("Traffic lights (crossroad 0,0)");
+        var all = new List<TrafficLight>();
+        all.AddRange(TrafficLightsAt(new Vector2(0f, 0f), "Traffic lights (crossroad 0,0)"));
+        all.AddRange(TrafficLightsAt(new Vector2(80f, 110f), "Traffic lights (Market Street / Rue)"));   // round 5
+        return all.ToArray();
+    }
+
+    static TrafficLight[] TrafficLightsAt(Vector2 c, string groupName)
+    {
+        Transform t = Group(groupName);
         // North-south phase (offset 0) and east-west phase (offset 13): never green together.
         var specs = new (string name, Vector2 pole, Vector2 lineCenter, Vector3 dir, float offset)[]
         {
@@ -514,10 +542,10 @@ public static partial class TownBuilder
         var lights = new List<TrafficLight>();
         foreach (var s in specs)
         {
-            TrafficLight light = TrafficLightPost(t, s.name, new Vector3(s.pole.x, 0f, s.pole.y), s.dir, s.offset);
+            TrafficLight light = TrafficLightPost(t, s.name, new Vector3(c.x + s.pole.x, 0f, c.y + s.pole.y), s.dir, s.offset);
             lights.Add(light);
 
-            var linePos = new Vector3(s.lineCenter.x, 0f, s.lineCenter.y);
+            var linePos = new Vector3(c.x + s.lineCenter.x, 0f, c.y + s.lineCenter.y);
             StopBar(t, linePos, s.dir);
             var line = Trigger<TrafficLightLine>($"Light line {s.name}", t, linePos + s.dir * 0.25f + Vector3.up * 1.5f,
                                                  new Vector3(4f, 3f, 0.5f), Quaternion.LookRotation(s.dir));
@@ -583,8 +611,11 @@ public static partial class TownBuilder
         {
             string n = sx > 0f ? "Market Street" : "Mill Street";
             StopSign(s, n + " south end", new Vector3(sx - LaneOffset, 0f, 5f), Vector3.back, new Vector3(sx - 5.5f, 0f, 6.5f));
-            StopSign(s, n + " northbound at Rue", new Vector3(sx + LaneOffset, 0f, 105f), Vector3.forward, new Vector3(sx + 5.5f, 0f, 103.5f));
-            StopSign(s, n + " southbound at Rue", new Vector3(sx - LaneOffset, 0f, 115f), Vector3.back, new Vector3(sx - 5.5f, 0f, 116.5f));
+            if (sx < 0f)       // Market Street / Rue East has traffic lights now
+            {
+                StopSign(s, n + " northbound at Rue", new Vector3(sx + LaneOffset, 0f, 105f), Vector3.forward, new Vector3(sx + 5.5f, 0f, 103.5f));
+                StopSign(s, n + " southbound at Rue", new Vector3(sx - LaneOffset, 0f, 115f), Vector3.back, new Vector3(sx - 5.5f, 0f, 116.5f));
+            }
             StopSign(s, n + " northbound at North Road", new Vector3(sx + LaneOffset, 0f, 185f), Vector3.forward, new Vector3(sx + 5.5f, 0f, 183.5f));
         }
     }

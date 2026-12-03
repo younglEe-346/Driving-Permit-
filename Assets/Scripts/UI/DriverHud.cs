@@ -22,6 +22,8 @@ public class DriverHud : MonoBehaviour
     public float Damage01;
     /// <summary>Police chase level 0..3 (stars at the top of the panel).</summary>
     public int Wanted;
+    /// <summary>Seconds left to lose the police (-1 = they are on you).</summary>
+    public float Evade = -1f;
 
     TextMeshProUGUI panel, hint, wantedText;
     Image hintBack;
@@ -33,7 +35,7 @@ public class DriverHud : MonoBehaviour
         Instance = this;
         if (canvasRoot == null) { enabled = false; return; }
         panel = MakeText("Driver panel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(24f, 210f), new Vector2(330f, 120f), 20f, TextAlignmentOptions.BottomLeft);
-        wantedText = MakeText("Wanted", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-200f, -135f), new Vector2(400f, 56f), 34f, TextAlignmentOptions.Center);
+        wantedText = MakeText("Wanted", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-200f, -170f), new Vector2(400f, 96f), 34f, TextAlignmentOptions.Center);
         wantedText.fontStyle = FontStyles.Bold;
         wantedText.gameObject.SetActive(false);
         var hintGo = new GameObject("Hint", typeof(RectTransform));
@@ -141,7 +143,8 @@ public class DriverHud : MonoBehaviour
             string on = blink ? "#ff4040" : "#4d8dff", off = "#556677";
             string dots = "";
             for (int i = 0; i < 3; i++) dots += $"<color={(i < Wanted ? on : off)}>●</color> ";
-            wantedText.text = dots + "<size=60%><color=#ffffff>" + GameSession.T("POLICE", "POLICE") + "</color></size>";
+            wantedText.text = dots + "<size=60%><color=#ffffff>" + GameSession.T("POLICE", "POLICE") + "</color></size>"
+                              + (Evade >= 0f ? "\n<size=45%><color=#7fe3ff>" + GameSession.T($"LOSING THEM  {Evade:0} s", $"VOUS LES SEMEZ  {Evade:0} s") + "</color></size>" : "");
         }
         if (flash != null)
         {

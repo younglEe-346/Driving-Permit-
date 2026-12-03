@@ -14,7 +14,9 @@ public static partial class TownBuilder
 
     // island: x -320..320, z -270..350 (the river cuts the south)
     const float IslandHalfX = 320f, IslandMinZ = -270f, IslandMaxZ = 350f;
-    static readonly Rect RiverRect = new Rect(-330f, -232f, 660f, 26f);
+    static readonly Rect RiverRect = new Rect(-243f, IslandMinZ, 26f, IslandMaxZ - IslandMinZ);   // N-S river on the west side
+    static readonly float[] BridgeZ = { -245f, 0f, 190f, 320f };                                  // ring south, Boulevard, North Road, ring north
+    static readonly Rect TestGroundRect = new Rect(-46f, -226f, 92f, 64f);                      // the exam's hill start / parallel parking pad
     static readonly Rect HillArea = new Rect(214f, -24f, 76f, 48f);
     static readonly Rect StationArea = new Rect(198f, -26f, 30f, 20f);
     static readonly Vector3 Station2 = new Vector3(213f, 0f, -17f);
@@ -39,7 +41,7 @@ public static partial class TownBuilder
         Mat("Bird", new Color(0.08f, 0.08f, 0.1f), 0.1f);
         Mat("Cloud", new Color(0.96f, 0.97f, 1f), 0.05f, new Color(0.55f, 0.57f, 0.62f));
         Mat("Hill", new Color(0.3f, 0.45f, 0.24f), 0.05f);
-        Mat("River", new Color(0.14f, 0.4f, 0.58f), 0.95f);
+        Mat("River", new Color(0.12f, 0.42f, 0.62f), 0.7f, new Color(0.03f, 0.12f, 0.2f));
         Mat("Concrete", new Color(0.55f, 0.55f, 0.53f), 0.1f);
     }
 
@@ -74,36 +76,50 @@ public static partial class TownBuilder
     static void BuildGroundRound5()
     {
         Transform g = Group("Island");
-        float depthN = IslandMaxZ - (RiverRect.yMax);
-        Prim(PrimitiveType.Cube, "Ground", g, new Vector3(0f, -0.5f, RiverRect.yMax + depthN * 0.5f), new Vector3(IslandHalfX * 2f, 1f, depthN), "Grass", keepCollider: true);
-        float depthS = RiverRect.yMin - IslandMinZ;
-        Prim(PrimitiveType.Cube, "Ground south of the river", g, new Vector3(0f, -0.5f, IslandMinZ + depthS * 0.5f), new Vector3(IslandHalfX * 2f, 1f, depthS), "Grass", keepCollider: true);
+        float midZ = (IslandMinZ + IslandMaxZ) * 0.5f, lenZ = IslandMaxZ - IslandMinZ;
+        float east = RiverRect.xMax, west = RiverRect.xMin;
+        Prim(PrimitiveType.Cube, "Ground", g, new Vector3((east + IslandHalfX) * 0.5f, -0.5f, midZ), new Vector3(IslandHalfX - east, 1f, lenZ), "Grass", keepCollider: true);
+        Prim(PrimitiveType.Cube, "Ground west of the river", g, new Vector3((west - IslandHalfX) * 0.5f, -0.5f, midZ), new Vector3(west + IslandHalfX, 1f, lenZ), "Grass", keepCollider: true);
 
-        // river bed and water, with the bridge on the Avenue
-        float rz = RiverRect.center.y, rw = RiverRect.height;
-        Prim(PrimitiveType.Cube, "River bed", g, new Vector3(0f, -3.5f, rz), new Vector3(IslandHalfX * 2f, 1f, rw), "Rock", keepCollider: true);
-        Prim(PrimitiveType.Cube, "River", g, new Vector3(0f, -1.6f, rz), new Vector3(IslandHalfX * 2f, 0.05f, rw), "River");
-        Prim(PrimitiveType.Cube, "Bridge deck", g, new Vector3(0f, -0.5f, rz), new Vector3(12f, 1f, rw + 2f), "Concrete", keepCollider: true);
-        foreach (float sx in new[] { -1f, 1f })                    // bridge parapets, solid
-            Prim(PrimitiveType.Cube, "Bridge rail", g, new Vector3(sx * 5.9f, 0.55f, rz), new Vector3(0.3f, 1.1f, rw + 2f), "Concrete", keepCollider: true);
-        // low walls along both banks (a car cannot roll into the river), open at the bridge
-        foreach (float bz in new[] { RiverRect.yMin - 0.3f, RiverRect.yMax + 0.3f })
-        foreach (float side in new[] { -1f, 1f })
+        // the river: bed, water almost up to the banks, and a bridge wherever a road crosses
+        float rx = RiverRect.center.x, rw = RiverRect.width;
+        Prim(PrimitiveType.Cube, "River bed", g, new Vector3(rx, -2.5f, midZ), new Vector3(rw, 1f, lenZ), "Rock", keepCollider: true);
+        Prim(PrimitiveType.Cube, "River", g, new Vector3(rx, -0.45f, midZ), new Vector3(rw, 0.05f, lenZ), "River");
+        foreach (float bz in BridgeZ)
         {
-            float x0 = side < 0 ? -IslandHalfX : 6f, x1 = side < 0 ? -6f : IslandHalfX;
-            Prim(PrimitiveType.Cube, "Bank wall", g, new Vector3((x0 + x1) * 0.5f, 0.45f, bz), new Vector3(x1 - x0, 0.9f, 0.5f), "Concrete", keepCollider: true);
+            Prim(PrimitiveType.Cube, "Bridge deck", g, new Vector3(rx, -0.5f, bz), new Vector3(rw + 2f, 1f, 14f), "Concrete", keepCollider: true);
+            foreach (float sz in new[] { -1f, 1f })                // bridge parapets, solid
+                Prim(PrimitiveType.Cube, "Bridge rail", g, new Vector3(rx, 0.55f, bz + sz * 6.9f), new Vector3(rw + 2f, 1.1f, 0.3f), "Concrete", keepCollider: true);
+        }
+        // low walls along both banks (a car cannot roll into the river), open at the bridges
+        var gaps = new List<float>(BridgeZ);
+        gaps.Sort();
+        foreach (float bx in new[] { west - 0.3f, east + 0.3f })
+        {
+            float z0 = IslandMinZ;
+            for (int i = 0; i <= gaps.Count; i++)
+            {
+                float z1 = i < gaps.Count ? gaps[i] - 7f : IslandMaxZ;
+                if (z1 > z0) Prim(PrimitiveType.Cube, "Bank wall", g, new Vector3(bx, 0.45f, (z0 + z1) * 0.5f), new Vector3(0.5f, 0.9f, z1 - z0), "Concrete", keepCollider: true);
+                if (i < gaps.Count) z0 = gaps[i] + 7f;
+            }
         }
 
+        // visible low barrier all round the island's edge (no driving into the void)
+        foreach (float side in new[] { -1f, 1f })
+        {
+            Prim(PrimitiveType.Cube, "Edge barrier", g, new Vector3(side * (IslandHalfX - 3f), 0.55f, midZ), new Vector3(1f, 1.1f, lenZ - 4f), "Concrete", keepCollider: true);
+            Prim(PrimitiveType.Cube, "Edge barrier", g, new Vector3(0f, 0.55f, side < 0 ? IslandMinZ + 3f : IslandMaxZ - 3f), new Vector3(IslandHalfX * 2f - 4f, 1.1f, 1f), "Concrete", keepCollider: true);
+        }
         // invisible walls on the island's edge
-        float midZ = (IslandMinZ + IslandMaxZ) * 0.5f, lenZ = IslandMaxZ - IslandMinZ;
         EdgeWall(g, new Vector3(-IslandHalfX, 5f, midZ), new Vector3(2f, 10f, lenZ));
         EdgeWall(g, new Vector3(IslandHalfX, 5f, midZ), new Vector3(2f, 10f, lenZ));
         EdgeWall(g, new Vector3(0f, 5f, IslandMaxZ), new Vector3(IslandHalfX * 2f, 10f, 2f));
         EdgeWall(g, new Vector3(0f, 5f, IslandMinZ), new Vector3(IslandHalfX * 2f, 10f, 2f));
 
         // the rock under the floating city (Blender), scaled to the island
-        float rx = IslandHalfX - 4f, rzs = lenZ * 0.5f - 4f;
-        GameObject rock = Prop("island_rock", g, new Vector3(0f, -0.95f, midZ), Quaternion.identity, new Vector3(rx, 150f, rzs));
+        float rockX = IslandHalfX - 4f, rzs = lenZ * 0.5f - 4f;
+        GameObject rock = Prop("island_rock", g, new Vector3(0f, -0.95f, midZ), Quaternion.identity, new Vector3(rockX, 150f, rzs));
         foreach (MeshRenderer rr in rock.GetComponentsInChildren<MeshRenderer>()) { rr.sharedMaterial = Mats["RockUnder"]; rr.receiveShadows = false; rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; }
 
         // clouds drifting around and below the island
@@ -138,6 +154,7 @@ public static partial class TownBuilder
     static void BuildRound5Map()
     {
         Transform m = Group("Round 5 map");
+        busStops.Clear();
 
         // tunnel through a rocky hill on the east highway: five 10 m sections along x, a portal at each end
         float x0 = 225f;
@@ -171,6 +188,8 @@ public static partial class TownBuilder
         {
             Prop("bus_shelter", m, new Vector3(x, 0f, 7.6f), Quaternion.Euler(0f, 180f, 0f));
             Prop("bus_shelter", m, new Vector3(x + 9f, 0f, -7.6f), Quaternion.identity);
+            BusStopAt(m, new Vector3(x, 0f, 5.5f), Vector3.back);
+            BusStopAt(m, new Vector3(x + 9f, 0f, -5.5f), Vector3.forward);
         }
         // fountain in the park and a row of market stalls on the park's south path
         Prop("fountain", m, new Vector3(8f, 0f, 163f), Quaternion.identity);
@@ -186,6 +205,20 @@ public static partial class TownBuilder
         var matSo = new SerializedObject(bf);
         matSo.FindProperty("material").objectReferenceValue = Mats["Bird"];
         matSo.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    static readonly List<BusStop> busStops = new List<BusStop>();
+
+    static void BusStopAt(Transform parent, Vector3 pos, Vector3 facing)
+    {
+        var go = new GameObject("Bus stop queue");
+        go.transform.SetParent(parent, false);
+        go.transform.position = pos;
+        var b = go.AddComponent<BusStop>();
+        var so = new SerializedObject(b);
+        so.FindProperty("facing").vector3Value = facing;
+        so.ApplyModifiedPropertiesWithoutUndo();
+        busStops.Add(b);
     }
 
     /// <summary>The fuel station design, at any place (first one: the car park).</summary>
@@ -224,11 +257,11 @@ public static partial class TownBuilder
         // corners and a far north row
         Block(b, -292f, 200f, -198f, 270f);
         Block(b, 198f, 200f, 292f, 270f);
-        Block(b, -292f, 276f, 292f, 345f);
-        // south: between the south blocks and the river, and beyond the river
-        Block(b, -292f, -176f, -12f, -154f);
-        Block(b, 12f, -176f, 292f, -154f);
-        Block(b, -292f, -266f, -12f, -240f);
-        Block(b, 12f, -266f, 292f, -240f);
+        Block(b, -280f, 276f, 280f, 312f);
+        // south: north of the exam pad and between the south blocks (not on the pad), and south of the ring road
+        Block(b, -151f, 118f, -133f, 190f);                  // the empty strip between West Street and Mill Street (map sketch)
+        Block(b, -292f, -176f, -50f, -154f);
+        Block(b, 50f, -176f, 292f, -154f);
+        Block(b, -292f, -262f, 292f, -252f);
     }
 }

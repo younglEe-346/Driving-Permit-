@@ -108,11 +108,34 @@ public class AICar : MonoBehaviour
     public float Lateral => lateral;
 
     /// <summary>Police pursuit: steer the route towards this transform at every junction.</summary>
-    public Transform ChaseTarget { get; set; }
+    Transform chaseTarget;
+    public Transform ChaseTarget
+    {
+        get => chaseTarget;
+        set
+        {
+            chaseTarget = value;
+            // a police car pulls away much harder than traffic
+            driver = value != null ? new FollowingModel(Mathf.Max(maxAccel, 5.5f), comfortDecel, Mathf.Min(minGap, 2f), 0.45f, maxDecel)
+                                   : new FollowingModel(maxAccel, comfortDecel, minGap, timeHeadway, maxDecel);
+        }
+    }
     /// <summary>Police pursuit: no stopping for lights and STOP signs.</summary>
     public bool IgnoreSignals { get; set; }
     /// <summary>Roadblock: stand still where it is.</summary>
-    public bool HoldStill { get; set; }
+    public bool HoldStill { get => holdStill || Time.time < stopUntil; set => holdStill = value; }
+    bool holdStill;
+    float stopUntil;
+    bool hazardsLit;
+
+    /// <summary>Hit by the player: stop where it is for a few seconds with the hazard lights on.</summary>
+    public void StopAfterHit(float seconds)
+    {
+        if (emergency || ChaseTarget != null) return;
+        stopUntil = Mathf.Max(stopUntil, Time.time + seconds);
+    }
+
+    public bool HazardsOn => Time.time < stopUntil;
 
     float odo, nextStop, dwell, lateral, wantLateral, passHold, nextHonk;
     AudioSource horn;
@@ -252,6 +275,19 @@ public class AICar : MonoBehaviour
     /// <summary>Blink towards the next turn on the route when it is close (or while turning).</summary>
     void Indicate(float dt)
     {
+        if (Time.time < stopUntil)
+        {
+            blinkTimer += dt;
+            if (!hazardsLit || blinkTimer >= 0.4f)
+            {
+                if (hazardsLit) blinkLit = !blinkLit; else { hazardsLit = true; blinkLit = true; }
+                blinkTimer = 0f;
+                SetAll(leftIndicators, blinkLit);
+                SetAll(rightIndicators, blinkLit);
+            }
+            return;
+        }
+        if (hazardsLit) { hazardsLit = false; indicating = 0; blinkLit = false; SetAll(leftIndicators, false); SetAll(rightIndicators, false); }
         int want = 0;
         float toStart = -s;
         for (int i = 0; i < route.Count && toStart < indicateMetres; i++)
@@ -302,10 +338,14 @@ public class AICar : MonoBehaviour
         if (ChaseTarget == null || next.Length == 1) return next[random.Next(next.Length)];
         int best = next[0];
         float bestD = float.PositiveInfinity;
+        Vector3 target = ChaseTarget.position;
+        if (suspect == null) suspect = ChaseTarget.GetComponentInParent<CarState>();
+        if (suspect != null) target += ChaseTarget.forward * (suspect.SpeedKmh / 3.6f * 2f);
         foreach (int lane in next)
         {
-            Vector3 end = network.PointOn(lane, network.Path(lane).Length, out _);
-            float d = (end - ChaseTarget.position).sqrMagnitude;
+            Vector3 end = network.PointOn(lane, network.Path(lane).Length, out Vector3 dir);
+            float d = (end + dir * 20f - target).sqrMagnitude;       // where this lane leads, against where the suspect is going
+            if (network.Info(lane).turn != 0) d = d * 1.8f + 400f;     // a turn only when it clearly leads to them
             if (d < bestD) { bestD = d; best = lane; }
         }
         return best;
@@ -365,14 +405,42 @@ public class AICar : MonoBehaviour
 
     // ------------------------------------------------------------------ speed choice
 
+    CarState suspect;
+    float pursuitSpeed;
+
+    /// <summary>Police: the speed that closes on the suspect (match their speed plus a catch-up), 0 when not chasing or the suspect is behind.</summary>
+    float PursuitSpeed()
+    {
+        if (ChaseTarget == null || HoldStill) return 0f;
+        if (suspect == null) suspect = ChaseTarget.GetComponentInParent<CarState>();
+        if (suspect == null) return 0f;
+        Vector3 rel = ChaseTarget.position - transform.position;
+        rel.y = 0f;
+        float along = Vector3.Dot(rel, transform.forward);
+        float pv = Mathf.Abs(suspect.SpeedKmh) / 3.6f;
+        if (along < -5f) return 0f;                                         // suspect behind: the route will turn round
+        float dist = rel.magnitude;
+        float v = pv + Mathf.Clamp((dist - 9f) * 0.6f, -pv, 16f);           // close the gap, then sit just behind
+        return Mathf.Clamp(v, 0f, 42f);                                     // 150 km/h at most
+    }
+
+    float LaneSpeed(int routeIndex)
+    {
+        TrafficNetwork.Lane info = network.Info(route[routeIndex]);
+        float v = info.speedKmh / 3.6f * factor;
+        if (pursuitSpeed > v && info.turn == 0) v = pursuitSpeed;     // police ignore the limit on straight roads
+        return v;
+    }
+
     float DesiredSpeed()
     {
-        float v0 = network.Info(route[0]).speedKmh / 3.6f * factor;
+        pursuitSpeed = PursuitSpeed();
+        float v0 = LaneSpeed(0);
         float toEnd = network.Path(route[0]).Length - s;
         for (int i = 1; i < route.Count && i < 4; i++)
         {
             // Slow down in time for a slower lane ahead (a bend): v² = vNext² + 2·b·d.
-            float vNext = network.Info(route[i]).speedKmh / 3.6f * factor;
+            float vNext = LaneSpeed(i);
             v0 = Mathf.Min(v0, Mathf.Sqrt(vNext * vNext + 2f * bendDecel * Mathf.Max(0f, toEnd - halfLength)));
             toEnd += network.Path(route[i]).Length;
         }
@@ -413,6 +481,16 @@ public class AICar : MonoBehaviour
             if (offset - front > 80f) break;
         }
 
+        // 1b. Police: never drive into or past the suspect, whatever lane they are in.
+        if (ChaseTarget != null && suspect != null)
+        {
+            Vector3 rel = ChaseTarget.position - transform.position;
+            rel.y = 0f;
+            float along = Vector3.Dot(rel, transform.forward);
+            float across = Mathf.Abs(Vector3.Dot(rel, transform.right));
+            if (along > 0f && across < 5f) Consider(along - halfLength - 2.4f, Mathf.Max(0f, suspect.SpeedKmh / 3.6f), "suspect");
+        }
+
         // 2. Stop line at the end of this lane: traffic light or STOP sign.
         TrafficNetwork.Lane info = network.Info(route[0]);
         float toLine = info.stopAt - front;
@@ -451,7 +529,7 @@ public class AICar : MonoBehaviour
             {
                 string wait = null;
                 if (lineBlocks) wait = lineWhy;
-                else if (network.PlayerInJunction(j)) wait = "player in the junction";
+                else if (ChaseTarget == null && network.PlayerInJunction(j)) wait = "player in the junction";     // police chase through (the "suspect" check keeps them off the bumper)
                 else if (!network.Reservations.IsFree(j)) wait = "junction busy";
                 else if (!RoomAfter(j)) wait = "no room after the junction";
                 if (wait == null && network.Reservations.TryEnter(j, this)) heldJunction = j;

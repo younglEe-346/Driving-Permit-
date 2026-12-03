@@ -24,7 +24,11 @@ public class PoliceDispatcher : MonoBehaviour
     [SerializeField] float spawnBehind = 60f;
     [SerializeField] float escalateEvery = 14f;
     [SerializeField] float wayOverKmh = 20f;
-    [SerializeField] float escapeDistance = 170f;
+    [SerializeField] float escapeDistance = 130f;
+    [Tooltip("Out of their sight and this far: the chase starts to cool down.")]
+    [SerializeField] float hiddenDistance = 60f;
+    [Tooltip("Seconds you must stay lost before the police give up.")]
+    [SerializeField] float evadeSeconds = 10f;
 
     public static bool AllowInTests;
     readonly List<AICar> cars = new List<AICar>();
@@ -45,6 +49,8 @@ public class PoliceDispatcher : MonoBehaviour
     public bool Busted { get; private set; }
     public bool Escaped { get; private set; }
     public bool Active => cars.Count > 0 && !done;
+    /// <summary>Seconds left to lose the police (counts down while you are out of reach), -1 when they are on you.</summary>
+    public float EvadeLeft { get; private set; } = -1f;
 
     bool Allowed
     {
@@ -113,8 +119,8 @@ public class PoliceDispatcher : MonoBehaviour
         if (!AmbulanceDispatcher.FindLaneBehind(network, player, back, out int lane, out float s)) return false;
         AICar c = Instantiate(prefab, transform);
         c.name = "Police car";
+        c.ChaseTarget = player.transform;      // before Init, so the first route already heads for the suspect
         c.Init(network, lane, s, random.Next(), startSpeed);
-        c.ChaseTarget = player.transform;
         c.IgnoreSignals = true;
         cars.Add(c);
         return true;
@@ -165,8 +171,18 @@ public class PoliceDispatcher : MonoBehaviour
         Publish();
     }
 
+    /// <summary>Does any police car have a clear line to the player (no building in between)?</summary>
+    bool Seen()
+    {
+        Vector3 eye = player.Position + Vector3.up * 1.4f;
+        foreach (AICar c in cars)
+            if (c != null && !Physics.Linecast(eye, c.transform.position + Vector3.up * 1.4f, ~0, QueryTriggerInteraction.Ignore)) return true;
+        return false;
+    }
+
     void Publish()
     {
+        if (done && DriverHud.Instance != null) DriverHud.Instance.Evade = -1f;
         if (DriverHud.Instance != null) DriverHud.Instance.Wanted = done ? 0 : Level;
     }
 
@@ -203,13 +219,16 @@ public class PoliceDispatcher : MonoBehaviour
 
         if (!done)
         {
-            if (player.IsStopped && (close || age > 4f) && nearest < 40f) stoppedFor += Time.deltaTime; else stoppedFor = 0f;
-            if (stoppedFor > 2f) Bust();
+            if (player.IsStopped && nearest < 18f) stoppedFor += Time.deltaTime; else stoppedFor = 0f;
+            if (stoppedFor > 1.5f) Bust();
             else if (Level >= 2 && boxFront && boxBack && player.SpeedKmh < 30f) Bust();
             else if (age > nextEscalate && player.SpeedKmh > 12f) Escalate();
 
-            farFor = nearest > escapeDistance ? farFor + Time.deltaTime : 0f;
-            if (farFor > 12f || age > 240f) Lose();
+            bool lost = nearest > escapeDistance || (nearest > hiddenDistance && !Seen());
+            farFor = lost ? farFor + Time.deltaTime : Mathf.Max(0f, farFor - Time.deltaTime * 2f);
+            EvadeLeft = farFor > 0.3f ? Mathf.Max(0f, evadeSeconds - farFor) : -1f;
+            if (DriverHud.Instance != null) DriverHud.Instance.Evade = EvadeLeft;
+            if (farFor > evadeSeconds || age > 240f) Lose();
         }
         else if (Time.time > leaveAt)
         {
@@ -228,7 +247,7 @@ public class PoliceDispatcher : MonoBehaviour
         Ticket(times);
         CarInput.LockedUntil = Time.time + 4f;
         leaveAt = Time.time + 5f;
-        foreach (AICar c in cars) { c.ChaseTarget = null; blocks.Remove(c); }
+        foreach (AICar c in cars) { c.ChaseTarget = null; c.HoldStill = true; blocks.Remove(c); }      // they stop where they are, around you
         if (Level >= 2) DriverHud.Hint(GameSession.T("BUSTED! The police stopped your car", "ARRÊTÉ ! La police a immobilisé votre voiture"), 6f);
         Level = 0;
         Publish();
@@ -243,6 +262,7 @@ public class PoliceDispatcher : MonoBehaviour
         DriverHud.Hint(GameSession.T("You lost the police", "Vous avez semé la police"), 5f);
         leaveAt = Time.time;
         Level = 0;
+        EvadeLeft = -1f;
         Publish();
     }
 
@@ -254,6 +274,7 @@ public class PoliceDispatcher : MonoBehaviour
         close = false;
         done = false;
         Level = 0;
+        EvadeLeft = -1f;
         Publish();
     }
 

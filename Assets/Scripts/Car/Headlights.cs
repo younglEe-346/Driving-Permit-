@@ -10,6 +10,11 @@ public class Headlights : MonoBehaviour
     [SerializeField] bool startOn;
 
     public bool IsOn { get; private set; }
+    int broken;
+
+    /// <summary>Crash damage: the first <paramref name="count"/> lamps are smashed and stay dark.</summary>
+    public void SetBroken(int count) { broken = Mathf.Max(0, count); Apply(); }
+    public int Broken => broken;
     public event Action<bool> Toggled;
 
     void Awake()
@@ -42,8 +47,8 @@ public class Headlights : MonoBehaviour
     void Apply()
     {
         if (lamps != null)
-            foreach (Light l in lamps) if (l != null) l.enabled = IsOn;
+            for (int i = 0; i < lamps.Length; i++) if (lamps[i] != null) lamps[i].enabled = IsOn && i >= broken;
         if (lensObjects != null)
-            foreach (GameObject g in lensObjects) if (g != null) g.SetActive(IsOn);
+            for (int i = 0; i < lensObjects.Length; i++) if (lensObjects[i] != null) lensObjects[i].SetActive(IsOn && i >= broken);
     }
 }

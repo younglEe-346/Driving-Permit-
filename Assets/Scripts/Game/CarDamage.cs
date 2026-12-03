@@ -50,6 +50,8 @@ public class CarDamage : MonoBehaviour
         if (hit.ImpactKmh < minImpactKmh) return;
         float add = Mathf.Clamp((hit.ImpactKmh - minImpactKmh) / fullDamageKmh, 0f, 0.45f);
         if (hit.Other.GetComponentInParent<RunningChild>() != null || hit.Other.GetComponent<Cone>() != null) add *= 0.1f;
+        AICar ai = hit.Other.GetComponentInParent<AICar>();
+        if (ai != null) ai.StopAfterHit(6f);
         Apply(add, hit.Point);
     }
 
@@ -60,6 +62,7 @@ public class CarDamage : MonoBehaviour
         CarInput.DamageScale = 1f - maxPowerLoss * Damage01;
         Dent(worldPoint, Mathf.Clamp01(amount / 0.3f) * maxDentDepth);
         UpdateSmoke();
+        UpdateLook();
         if (DriverHud.Instance != null) DriverHud.Instance.Damage01 = Damage01;
         if (amount > 0.08f)
             DriverHud.Hint(Damage01 > 0.6f ? GameSession.T("Heavy damage: the engine is losing power", "Gros dégâts : le moteur perd de la puissance")
@@ -71,12 +74,43 @@ public class CarDamage : MonoBehaviour
         Damage01 = 0f;
         CarInput.DamageScale = 1f;
         UpdateSmoke();
+        UpdateLook();
         if (DriverHud.Instance != null) DriverHud.Instance.Damage01 = 0f;
         if (switcher != null && switcher.Current != null)
             foreach (GameObject o in switcher.Current.objects)
                 if (o != null)
                     foreach (DentedMesh d in o.GetComponentsInChildren<DentedMesh>(true)) d.Restore();
     }
+
+    /// <summary>Bodywork darkens with the damage (soot and scratches) and the headlamps break.</summary>
+    void UpdateLook()
+    {
+        if (switcher != null && switcher.Current != null)
+        {
+            float k = Mathf.Clamp01((Damage01 - 0.1f) / 0.8f) * 0.7f;
+            var block = new MaterialPropertyBlock();
+            foreach (GameObject o in switcher.Current.objects)
+            {
+                if (o == null) continue;
+                foreach (Renderer r in o.GetComponentsInChildren<MeshRenderer>())
+                {
+                    Material m = r.sharedMaterial;
+                    if (m == null || !m.HasProperty("_BaseColor")) continue;
+                    string n = (m.name + " " + r.name).ToLowerInvariant();
+                    if (n.Contains("glass") || n.Contains("wheel") || n.Contains("tyre") || n.Contains("tire") || n.Contains("lamp") || n.Contains("light") || n.Contains("indicator")) continue;
+                    if (k <= 0f) { r.SetPropertyBlock(null); continue; }
+                    Color c = m.GetColor("_BaseColor");
+                    r.GetPropertyBlock(block);
+                    block.SetColor("_BaseColor", Color.Lerp(c, c * 0.3f + new Color(0.03f, 0.03f, 0.03f, 0f), k));
+                    r.SetPropertyBlock(block);
+                }
+            }
+        }
+        if (headlights == null) headlights = FindFirstObjectByType<Headlights>();
+        if (headlights != null) headlights.SetBroken(Damage01 > 0.8f ? 2 : Damage01 > 0.5f ? 1 : 0);
+    }
+
+    Headlights headlights;
 
     void Dent(Vector3 worldPoint, float depth)
     {
