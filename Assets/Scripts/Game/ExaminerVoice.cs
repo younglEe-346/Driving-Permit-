@@ -4,8 +4,8 @@ using UnityEngine;
 
 /// <summary>
 /// The examiner talks: the next instruction of the route, a serious fault, the result, and the
-/// mission and free-drive starts. The lines were recorded offline with the Windows speech voice
-/// (English only: this computer has no French voice), so in French the voice stays quiet.
+/// mission and free-drive starts. The lines are made offline with Microsoft's neural voices
+/// (Tools/voice_neural.py), English and French (clips named voice_fr_*).
 /// </summary>
 [RequireComponent(typeof(AudioSource))]
 public class ExaminerVoice : MonoBehaviour
@@ -110,14 +110,15 @@ public class ExaminerVoice : MonoBehaviour
     /// <summary>Plays a line now (it cuts the one playing), or after <paramref name="delay"/> seconds.</summary>
     public void Say(string key, float delay = 0f)
     {
-        if (!GameSession.Voice || GameSession.French || keys == null) return;
+        if (!GameSession.Voice || keys == null) return;
         if (delay > 0f)
         {
             queue.Add((key, Time.time + delay));
             queue.Sort((a, b) => a.at.CompareTo(b.at));
             return;
         }
-        int i = System.Array.IndexOf(keys, key);
+        int i = GameSession.French ? System.Array.IndexOf(keys, "fr_" + key) : -1;      // French clip if there is one, else English
+        if (i < 0) i = System.Array.IndexOf(keys, key);
         if (i < 0 || clips == null || i >= clips.Length || clips[i] == null) return;
         source.Stop();
         source.clip = clips[i];

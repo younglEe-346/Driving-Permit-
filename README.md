@@ -153,7 +153,7 @@ PlayMode removes the wandering civilians after counting them, so exam tests stay
 | Car physics | Low centre of mass + anti-roll bars (`VehicleStability`), steering lock 32 deg at 10 km/h down to 6 deg at 80 (`SteeringLimit`), ABS on every wheel (`AbsChannel`) | a few raycasts per wheel (WheelCollider) |
 | Minimap + satnav | Round heading-up minimap (top-right), blue exam-route line, turn-by-turn panel: arrow, distance, what to do (`RouteGuide`, `RouteNavigator`, `Minimap`, `RouteInstructionDisplay`). Off-route warning. Route = the suggested exam route below | 1 camera at 256 px, no shadows / post-FX; every other frame on Low |
 | Car lights | Headlights (L), tail lights with headlights, brake lights, reverse lights (`TailLights`) | material swap only on change |
-| AI traffic | 12 cars in 6 colours (no school sign) on a lane network generated from the roads: 137 one-way lanes, curved turns, an anticlockwise roundabout ring, U-turns at dead ends (`TrafficBuilder`, `TrafficNetwork`). Each car (`AICar`) uses the Intelligent Driver Model (`FollowingModel`): keeps a time gap to the car ahead, stops at red (and at amber when it can), makes a 1 s full stop at STOP signs, gives way at occupied zebras, stops for the player's car and pedestrians on its path, takes one junction at a time (`JunctionReservations`), slows before bends, indicates before turns, brake lights, lamps at night. Being hit while standing still, or by an AI car, is not your fault | kinematic bodies (no wheel physics), 1 overlap query per car per step, no per-frame allocations |
+| AI traffic | 20 cars in 6 colours (no school sign) on a lane network generated from the roads: 137 one-way lanes, curved turns, an anticlockwise roundabout ring, U-turns at dead ends (`TrafficBuilder`, `TrafficNetwork`). Each car (`AICar`) uses the Intelligent Driver Model (`FollowingModel`): keeps a time gap to the car ahead, stops at red (and at amber when it can), makes a 1 s full stop at STOP signs, gives way at occupied zebras, stops for the player's car and pedestrians on its path, takes one junction at a time (`JunctionReservations`), slows before bends, indicates before turns, brake lights, lamps at night. Being hit while standing still, or by an AI car, is not your fault | kinematic bodies (no wheel physics), 1 overlap query per car per step, no per-frame allocations |
 | Bigger town | South Road, Market Street (30, school zone), Mill Street (40), East/West Streets extended, 8 new STOPs, 2 new zebras, 7 new turn zones | static, batched |
 | Buildings | Generated meshes with real window bays, shop fronts, doors, floor bands, parapets, rooftop units; one 256x128 facade atlas | 4 materials total |
 | Day / night | `DayClock` (pure C#) + `DayNightCycle`: 24 real minutes per day, sun/moon, sky, ambient, fog. F8 skips 3 h | 1 directional light |
@@ -199,7 +199,7 @@ Credits: Barlow font, copyright 2017 The Barlow Project Authors (github.com/jpt/
 | Fuel | Car 45 L, truck 120 L, motorcycle 14 L; the gauge drops with engine load; an empty tank cuts the engine. The petrol station is west of the centre (x -66, z -21): stop under the canopy to fill up (`Game/FuelSystem`) |
 | Rain | F11 or the menu: rain particles, rain sound, wet shiny road, grey sky, 28 % less tyre grip (`Game/WeatherSystem`) |
 | Radio | Two stations, "City FM" and "Chill Wave", made in code (`Tools/radio.py`); quieter while the examiner talks (`Game/RadioPlayer`) |
-| Examiner voice | Spoken instructions and fault calls in English, made offline with the Windows voice (`Tools/voice.ps1`, `Assets/Audio/Voice`, `Game/ExaminerVoice`). In French the voice stays silent (no French voice was installed) and the text is shown |
+| Examiner voice | Spoken instructions and fault calls in English and French, made with a natural neural voice (`Tools/voice_neural.py`, `Assets/Audio/Voice`, `Game/ExaminerVoice`). In French the voice stays silent (no French voice was installed) and the text is shown |
 | City bus | A 10.5 m blue bus joins the traffic: slower, and it pulls up for about 7 s every 180 m or so (never in or near a junction), like a bus stop (`AICar` bus mode, `Editor/TrafficBuilder.Special`) |
 | Ambulance | About every 3 minutes (first after 70 s) an ambulance with flashing blue lights and a two-tone siren comes up behind you. Slow down: it moves out and goes round you. Keep driving in its way and it is a Minor fault (`Traffic/AmbulanceDispatcher`, `Traffic/EmergencyVehicle`, `Rules/EmergencyRule`). Not in missions |
 
@@ -229,6 +229,19 @@ Credits: Barlow font, copyright 2017 The Barlow Project Authors (github.com/jpt/
 a short tour on its own (drive, cockpit view, look left, reverse, rain, ambulance, menu), saves a
 screenshot at each step, writes the frame rates to `autoplay.txt` and quits (`Game/AutoplayTour`).
 
+## Round 5 (a bigger, livelier town)
+
+| Feature | What it is |
+|---|---|
+| Floating island | The town sits on a floating rock island with clouds, an edge barrier and a highway ring road (90 km/h) round it. Blender props: rock underside, tunnel, bus shelters, market stalls, fountain, petrol station (`Editor/TownBuilder.Round5Map`, `Tools/blender_build_props.py`) |
+| River and bridges | A river runs north to south on the west side; Boulevard, North Road and the ring cross it on bridges |
+| Tunnel and hill | A tunnel through a terraced hill on the east side of Boulevard, with lamps and a highway petrol station |
+| More roads | Mill Street and Market Street go on to the north ring, North Road to the west ring, Rue East to the east ring; a second signalised crossroad on Rue East; outer rows of buildings fill the margins |
+| Police chase | Speed-camera or reckless offences start a 3-star chase. They head for you, match your speed and catch up, roadblocks appear ahead, and stopping next to them is a bust. Lose them (out of sight and 130 m away) and a "LOSING THEM" countdown runs, then the chase ends (`Game/PoliceDispatcher`, `Traffic/AICar` pursuit mode) |
+| Solid ambulance | The ambulance is a real obstacle: hit it and it is your fault |
+| Town life | Skid marks, honking traffic, pedestrians that jump at a horn or a very fast car and open umbrellas in the rain, a park with pond and trees, birds, bus shelters with waiting queues (`Civilians/BusStop`) |
+| Damage you can see | Crashes darken the body and can break a headlamp; an AI car that is hit stops with its hazards on for a few seconds (`Game/CarDamage`, `Car/Headlights`) |
+
 ## Known limitations
 
 - Speed is |velocity| x 3.6. "Stopped" means under 0.5 km/h, because a physics car never reads exactly 0.
@@ -239,8 +252,7 @@ screenshot at each step, writes the frame rates to `autoplay.txt` and quits (`Ga
 - AI cars cross a junction one at a time, and they wait behind a parked player instead of overtaking
   (only the ambulance goes round you).
 - The fault replay moves only your car; the other cars show where they are now.
-- No French examiner voice: Windows here has only English voices. Install a French voice pack
-  (Settings > Time & language > Speech), then run `Tools/voice.ps1 -French` to make the French clips.
+- The examiner voice clips are made with Microsoft's online neural voices (`Tools/voice_neural.py`, needs internet and `pip install edge-tts` only to re-make them); the game itself plays the saved wav files offline. `Tools/voice.ps1` is the old robotic Windows voice.
 - The motorcycle cannot fall over (the stabiliser holds it up), and the exam rules and parking bay
   are the car's: the truck does not fit the parking bay.
 - Civilians use NavMesh obstacle avoidance at low quality: in a crowd two can briefly overlap.
@@ -248,6 +260,11 @@ screenshot at each step, writes the frame rates to `autoplay.txt` and quits (`Ga
 - After moving roads or pavements by hand, run Rebuild Town again or civilians walk on the old NavMesh.
 - Steering-wheel pedals use a one-time setup in Settings because pedal axes differ by brand; not tested on hardware.
 - In the Editor, turn off "VSync" in the Game view, or F1 / F2 cannot change the frame rate.
+- Bus stops only have shelters and waiting queues: the bus does not stop at them for the people (the AI bus has its own pull-ups).
+- There is one roundabout (the second one planned for the north was not built).
+- A damaged car can lose a headlamp (it goes dark) but the lens does not visibly break.
+- Police pursuit works on the road network: if you leave it (grass, bridge rails) they lose the line to you and the "LOSING THEM" countdown can start.
+- The highway ring and the tunnel are for driving round: no exam rule or mission uses them.
 - Leftovers from the URP template (SampleScene, TutorialInfo, InputSystem_Actions) are unused.
 
 ## Hand-in checklist
