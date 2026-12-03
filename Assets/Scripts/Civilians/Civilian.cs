@@ -106,12 +106,21 @@ public class Civilian : MonoBehaviour, IZebraWalker
             float a = Range(0f, Mathf.PI * 2f);
             float r = Range(5f, wanderRadius);
             Vector3 p = transform.position + new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r);
-            if (NavMesh.SamplePosition(p, out NavMeshHit hit, 4f, NavMesh.AllAreas))
+            if (NavMesh.SamplePosition(p, out NavMeshHit hit, 4f, NavMesh.AllAreas) && Reachable(hit.position))
             {
-                agent.SetDestination(hit.position);
+                agent.SetPath(walkPath);
                 return;
             }
         }
+    }
+
+    NavMeshPath walkPath;
+
+    /// <summary>A whole path to <paramref name="target"/> (not one that stops at the kerb because the road is in the way).</summary>
+    bool Reachable(Vector3 target)
+    {
+        if (walkPath == null) walkPath = new NavMeshPath();
+        return agent.CalculatePath(target, walkPath) && walkPath.status == NavMeshPathStatus.PathComplete;
     }
 
     bool TryNearestCrossing(out ZebraCrossing nearest)

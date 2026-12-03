@@ -803,7 +803,7 @@ namespace DrivingPermit.Tests
         [UnityTest]
         public IEnumerator Ai_traffic_spawns_on_the_lane_network()
         {
-            Assert.AreEqual(12, spawnedTraffic, "AI cars spawned");
+            Assert.AreEqual(16, spawnedTraffic, "AI cars spawned");
             Assert.Greater(network.LaneCount, 100, "lanes generated from the roads");
             int lights = 0, stops = 0;
             for (int i = 0; i < network.LaneCount; i++)
@@ -814,7 +814,7 @@ namespace DrivingPermit.Tests
                 if (l.stopSign) stops++;
             }
             Assert.AreEqual(4, lights, "the 4 approaches of the crossroad");
-            Assert.AreEqual(10, stops, "the 10 STOP lines");
+            Assert.AreEqual(18, stops, "the 10 original + 8 north-district STOP lines");
             yield return null;
         }
 
@@ -2922,6 +2922,123 @@ namespace DrivingPermit.Tests
                 SaveHudScreenshot("81_left_door_mirror.png");
             }
             finally { cam.Select(CameraFollow.View.Chase); }
+        }
+
+        [UnityTest]
+        public IEnumerator Night_rain_headlights_light_the_wet_road()
+        {
+            var cycle = Object.FindFirstObjectByType<DayNightCycle>();
+            var weather = Object.FindFirstObjectByType<WeatherSystem>();
+            var lamps = Object.FindFirstObjectByType<Headlights>();
+            yield return Place(new Vector3(2f, 0.9f, -110f), 0f);
+            cycle.Skip(11f);                                     // 11:00 -> 22:00
+            weather.ApplyNow(true);
+            if (!lamps.IsOn) lamps.Toggle();
+            yield return Frames(8f);                             // the road gets soaked
+            try
+            {
+                Assert.IsTrue(cycle.IsNight, "night");
+                Assert.Greater(weather.Wetness, 0.9f, "wet road");
+                Assert.IsTrue(lamps.IsOn, "headlights on");
+                SaveHudScreenshot("82_night_rain_headlights.png");
+                Camera.main.GetComponent<CameraFollow>().Select(CameraFollow.View.Driver);
+                yield return Frames(0.5f);
+                SaveHudScreenshot("83_night_rain_driver_view.png");
+            }
+            finally
+            {
+                Camera.main.GetComponent<CameraFollow>().Select(CameraFollow.View.Chase);
+                weather.ApplyNow(false);
+                cycle.Skip(10f);
+            }
+        }
+        [UnityTest]
+        public IEnumerator Ambulance_is_solid_the_player_cannot_drive_through_it()
+        {
+            var dispatch = Object.FindFirstObjectByType<AmbulanceDispatcher>();
+            AmbulanceDispatcher.AllowInTests = true;
+            try
+            {
+                yield return Place(new Vector3(-40f, 0.7f, -2f), 90f);
+                Assert.IsTrue(dispatch.SpawnNow());
+                Collider[] mine = dispatch.Current.GetComponentsInChildren<Collider>();
+                Assert.Greater(mine.Length, 0, "the ambulance has colliders");
+                int pairs = 0;
+                foreach (Collider theirs in car.GetComponentsInChildren<Collider>(true))
+                    foreach (Collider c in mine)
+                    {
+                        if (c.isTrigger || theirs.isTrigger) continue;
+                        pairs++;
+                        Assert.IsFalse(Physics.GetIgnoreCollision(c, theirs), "collision with the player is on");
+                    }
+                Assert.Greater(pairs, 0);
+            }
+            finally { AmbulanceDispatcher.AllowInTests = false; }
+        }
+
+        [UnityTest]
+        public IEnumerator Police_chase_grows_to_three_stars_then_busts_and_holds_the_car()
+        {
+            var police = Object.FindFirstObjectByType<PoliceDispatcher>();
+            PoliceDispatcher.AllowInTests = true;
+            try
+            {
+                yield return Place(new Vector3(-150f, 0.7f, -2f), 90f);
+                Assert.IsTrue(police.Pursue("ran a red light", 2, 800), "chase starts");
+                Assert.AreEqual(2, police.Level);
+                Assert.GreaterOrEqual(police.CarCount, 2, "two cars at two stars");
+                for (float t = 0f; t < 25f && police.Level < 3; t += Time.fixedDeltaTime)
+                {
+                    Hold(30f);
+                    yield return new WaitForFixedUpdate();
+                }
+                Assert.AreEqual(3, police.Level, "ran: three stars");
+                Assert.GreaterOrEqual(police.CarCount, 3, "a roadblock joins");
+                SaveHudScreenshot("84_police_chase.png");
+                for (float t = 0f; t < 30f && !police.Busted; t += Time.fixedDeltaTime)
+                {
+                    Hold(0f);
+                    yield return new WaitForFixedUpdate();
+                }
+                Assert.IsTrue(police.Busted, "stopped near the police: busted");
+                Assert.AreEqual(1600, police.Fine, "800 DH doubled for running");
+                Assert.IsTrue(CarInput.Locked, "the car is held still");
+                SaveHudScreenshot("85_police_busted.png");
+            }
+            finally { PoliceDispatcher.AllowInTests = false; CarInput.LockedUntil = 0f; }
+        }
+        [UnityTest]
+        public IEnumerator North_district_has_roads_lanes_and_buildings()
+        {
+            yield return null;
+            bool[] found = new bool[4];
+            Vector2[] spots = { new Vector2(80f, 150f), new Vector2(-125f, 150f), new Vector2(0f, 190f), new Vector2(160f, 150f) };
+            for (int lane = 0; lane < network.LaneCount; lane++)
+            {
+                float len = network.Path(lane).Length;
+                for (float d = 0f; d < len; d += 4f)
+                {
+                    Vector3 p = network.PointOn(lane, d, out _);
+                    for (int i = 0; i < spots.Length; i++)
+                        if (Vector2.Distance(new Vector2(p.x, p.z), spots[i]) < 3.5f) found[i] = true;
+                }
+            }
+            string[] names = { "Market Street north", "Mill Street north", "North Road", "East Street north" };
+            for (int i = 0; i < found.Length; i++) Assert.IsTrue(found[i], names[i] + " has a traffic lane");
+            int farNorth = 0, middleNorth = 0;
+            foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsSortMode.None))
+            {
+                if (t.name != "Building") continue;
+                if (t.position.z > 198f) farNorth++;
+                if (t.position.z > 115f && t.position.z < 185f) middleNorth++;
+            }
+            Assert.GreaterOrEqual(farNorth, 6, "buildings beyond the North Road");
+            Assert.GreaterOrEqual(middleNorth, 6, "buildings between Rue and the North Road");
+            // a car can drive the whole of Market Street north: no building in the lane
+            foreach (float z in new[] { 40f, 80f, 130f, 170f })
+                Assert.IsFalse(Physics.CheckBox(new Vector3(80f, 1.5f, z), new Vector3(2f, 1f, 2f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore),
+                               "Market Street is clear at z=" + z);
+            Debug.Log($"[Test] north district: {farNorth} far-north and {middleNorth} middle buildings");
         }
 }
 }

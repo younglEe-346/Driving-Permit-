@@ -378,11 +378,12 @@ public static partial class TownBuilder
     {
         var go = new GameObject("Headlight");
         go.transform.SetParent(parent, false);
-        go.transform.SetPositionAndRotation(kit.TransformPoint(kitLocal), kit.rotation * Quaternion.Euler(8f, 0f, 0f));
+        go.transform.SetPositionAndRotation(kit.TransformPoint(kitLocal), kit.rotation * Quaternion.Euler(3f, 0f, 0f));
         var l = go.AddComponent<Light>();
         l.type = LightType.Spot;
         l.range = range;
         l.spotAngle = angle;
+        l.innerSpotAngle = angle * 0.55f;
         l.intensity = intensity;
         l.color = new Color(1f, 0.97f, 0.88f);
         l.shadows = LightShadows.None;
@@ -622,8 +623,8 @@ public static partial class TownBuilder
 
         var lamps = new[]
         {
-            MakeHeadlight(kit, kit, new Vector3(-0.91f, 0.23f, 3.5f), 55f, 70f, 9f),
-            MakeHeadlight(kit, kit, new Vector3(0.91f, 0.23f, 3.5f), 55f, 70f, 9f),
+            MakeHeadlight(kit, kit, new Vector3(-0.91f, 0.23f, 3.5f), 65f, 62f, 16f),
+            MakeHeadlight(kit, kit, new Vector3(0.91f, 0.23f, 3.5f), 65f, 62f, 16f),
         };
         // Diesel: 6 cylinders, idles at 650 rpm, shifts at 1900 rpm through 7 short gears. Two clip pairs
         // (800 and 1600 rpm) cross-faded by rpm, and a turbo that whistles when pulling.
@@ -713,7 +714,7 @@ public static partial class TownBuilder
         Blinkers(kitGo, car, new[] { Part(steer, "Indicator_FL"), Part(lean, "Indicator_RL") },
                              new[] { Part(steer, "Indicator_FR"), Part(lean, "Indicator_RR") });
 
-        Light lamp = MakeHeadlight(steer, kit, new Vector3(0f, 0.34f, 0.86f), 45f, 60f, 7f);
+        Light lamp = MakeHeadlight(steer, kit, new Vector3(0f, 0.34f, 0.86f), 55f, 56f, 10f);
         // Twin cylinder: idles at 1300 rpm, revs to 8500 through 6 gears.
         TyreAudio tyres = MakeAudio(kit, car, drive, "bike_idle.wav", "bike_load.wav", new[] { front, rear },
             3000f, 1300f, 8500f, 5500f, 2500f, new[] { 20f, 40f, 60f, 85f, 110f, 140f }, 0.35f, 0.6f,

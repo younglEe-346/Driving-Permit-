@@ -20,8 +20,10 @@ public class DriverHud : MonoBehaviour
     public bool BeltOn, Hazards, Manual, EngineOff, WipersOn;
     public string Gear = "D";
     public float Damage01;
+    /// <summary>Police chase level 0..3 (stars at the top of the panel).</summary>
+    public int Wanted;
 
-    TextMeshProUGUI panel, hint;
+    TextMeshProUGUI panel, hint, wantedText;
     Image hintBack;
     float hintUntil;
     string sticky;
@@ -31,6 +33,9 @@ public class DriverHud : MonoBehaviour
         Instance = this;
         if (canvasRoot == null) { enabled = false; return; }
         panel = MakeText("Driver panel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(24f, 210f), new Vector2(330f, 120f), 20f, TextAlignmentOptions.BottomLeft);
+        wantedText = MakeText("Wanted", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-200f, -135f), new Vector2(400f, 56f), 34f, TextAlignmentOptions.Center);
+        wantedText.fontStyle = FontStyles.Bold;
+        wantedText.gameObject.SetActive(false);
         var hintGo = new GameObject("Hint", typeof(RectTransform));
         hintGo.transform.SetParent(canvasRoot, false);
         var hr = (RectTransform)hintGo.transform;
@@ -116,7 +121,8 @@ public class DriverHud : MonoBehaviour
         if (!menu)
         {
             string g = Manual ? $"GEAR <b>{Gear}</b>" : "AUTO";
-            string s = (BeltOn ? "<color=#5be57a>BELT ON</color>" : "<color=#ff5555>BELT OFF (B)</color>") + "   " + g;
+            string s = "";
+            s += (BeltOn ? "<color=#5be57a>BELT ON</color>" : "<color=#ff5555>BELT OFF (B)</color>") + "   " + g;
             if (EngineOff) s += "\n<color=#ff5555>" + GameSession.T("ENGINE STALLED: press the clutch", "CALÉ : appuyez sur l'embrayage") + "</color>";
             if (Hazards) s += "\n<color=#ffa020>" + GameSession.T("HAZARDS ON", "WARNINGS") + "</color>";
             if (WipersOn) s += "\n" + GameSession.T("WIPERS", "ESSUIE-GLACES");
@@ -126,6 +132,16 @@ public class DriverHud : MonoBehaviour
                 s += $"\n<color={col}>" + GameSession.T("DAMAGE", "DÉGÂTS") + $" {Damage01 * 100f:0}%</color>";
             }
             panel.text = s;
+        }
+        bool wanted = Wanted > 0 && !menu;
+        if (wantedText.gameObject.activeSelf != wanted) wantedText.gameObject.SetActive(wanted);
+        if (wanted)
+        {
+            bool blink = (int)(Time.unscaledTime * 3f) % 2 == 0;
+            string on = blink ? "#ff4040" : "#4d8dff", off = "#556677";
+            string dots = "";
+            for (int i = 0; i < 3; i++) dots += $"<color={(i < Wanted ? on : off)}>●</color> ";
+            wantedText.text = dots + "<size=60%><color=#ffffff>" + GameSession.T("POLICE", "POLICE") + "</color></size>";
         }
         if (flash != null)
         {

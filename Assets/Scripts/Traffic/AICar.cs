@@ -107,6 +107,13 @@ public class AICar : MonoBehaviour
     /// <summary>Ambulance: metres it has moved out to go round the player.</summary>
     public float Lateral => lateral;
 
+    /// <summary>Police pursuit: steer the route towards this transform at every junction.</summary>
+    public Transform ChaseTarget { get; set; }
+    /// <summary>Police pursuit: no stopping for lights and STOP signs.</summary>
+    public bool IgnoreSignals { get; set; }
+    /// <summary>Roadblock: stand still where it is.</summary>
+    public bool HoldStill { get; set; }
+
     float odo, nextStop, dwell, lateral, wantLateral, passHold;
 
     void Awake()
@@ -168,7 +175,7 @@ public class AICar : MonoBehaviour
         if (!initialised || network == null) return;
         float dt = Time.fixedDeltaTime;
 
-        float v0 = DesiredSpeed();
+        float v0 = HoldStill ? 0f : DesiredSpeed();
         FindObstacle(dt, out float gap, out float closing);
         float a = driver.Acceleration(speed, v0, gap, closing);
         if (gap < 0.15f && closing > 0f) { a = 0f; speed = 0f; }       // last-resort hard stop, never into it
@@ -250,8 +257,22 @@ public class AICar : MonoBehaviour
         {
             int[] next = network.Info(route[route.Count - 1]).next;
             if (next == null || next.Length == 0) break;
-            route.Add(next[random.Next(next.Length)]);
+            route.Add(PickNext(next));
         }
+    }
+
+    int PickNext(int[] next)
+    {
+        if (ChaseTarget == null || next.Length == 1) return next[random.Next(next.Length)];
+        int best = next[0];
+        float bestD = float.PositiveInfinity;
+        foreach (int lane in next)
+        {
+            Vector3 end = network.PointOn(lane, network.Path(lane).Length, out _);
+            float d = (end - ChaseTarget.position).sqrMagnitude;
+            if (d < bestD) { bestD = d; best = lane; }
+        }
+        return best;
     }
 
     void Advance()
@@ -361,7 +382,7 @@ public class AICar : MonoBehaviour
         float toLine = info.stopAt - front;
         bool lineBlocks = false;
         string lineWhy = "";
-        if (info.trafficLight != null && toLine > -0.5f)
+        if (info.trafficLight != null && toLine > -0.5f && !IgnoreSignals)
         {
             LightColor color = info.trafficLight.Color;
             if (color == LightColor.Green) committedLightStop = false;
@@ -373,7 +394,7 @@ public class AICar : MonoBehaviour
                 Consider(toLine + minGap - 0.5f, 0f, lineWhy);
             }
         }
-        if (info.stopSign && !stopDone && toLine > -1f)
+        if (info.stopSign && !stopDone && toLine > -1f && !IgnoreSignals)
         {
             lineBlocks = true;
             lineWhy = "STOP sign";

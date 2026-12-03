@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// The ambulance's lights and siren: blue lamps flashing in turn and a two-tone siren that
-/// fades with distance. It never shoves the player's car (they do not collide).
+/// fades with distance. It is a solid body: the player's car cannot drive through it.
 /// </summary>
 public class EmergencyVehicle : MonoBehaviour
 {
@@ -39,12 +39,7 @@ public class EmergencyVehicle : MonoBehaviour
     {
         siren.time = Random.Range(0f, 1.9f);
         siren.Play();
-        var player = FindFirstObjectByType<CarState>();
-        if (player == null) return;
-        Collider[] mine = GetComponentsInChildren<Collider>();
-        foreach (Collider theirs in player.GetComponentsInChildren<Collider>(true))
-            foreach (Collider c in mine)
-                Physics.IgnoreCollision(c, theirs, true);
+        // solid on purpose: the player's car hits it like any other car
     }
 
     void Update()

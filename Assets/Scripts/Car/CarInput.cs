@@ -28,12 +28,16 @@ public class CarInput : MonoBehaviour
     /// <summary>Extra pedal input from a calibrated wheel (PedalSetup), 0..1 each; -1 = none.</summary>
     public static float PedalThrottle = -1f, PedalBrake = -1f, PedalClutch = -1f;
 
-    public float Throttle => (Scripted ? ScriptThrottle : Mathf.Max(throttle.ReadValue<float>(), PedalThrottle)) * ThrottleScale * DamageScale;   // 0..1
-    public float Brake => Scripted ? ScriptBrake : Mathf.Max(brake.ReadValue<float>(), PedalBrake);    // 0..1 (brake, then reverse when stopped)
+    /// <summary>The police have stopped the car: no throttle, full brake and handbrake until this time (Time.time).</summary>
+    public static float LockedUntil;
+    public static bool Locked => Time.time < LockedUntil;
+
+    public float Throttle => Locked ? 0f : (Scripted ? ScriptThrottle : Mathf.Max(throttle.ReadValue<float>(), PedalThrottle)) * ThrottleScale * DamageScale;   // 0..1
+    public float Brake => Locked ? 1f : Scripted ? ScriptBrake : Mathf.Max(brake.ReadValue<float>(), PedalBrake);    // 0..1 (brake, then reverse when stopped)
     /// <summary>Clutch pedal, 0 = up, 1 = fully down (keyboard: Left Shift).</summary>
     public float Clutch => Scripted ? ScriptClutch : Mathf.Max(clutch != null ? clutch.ReadValue<float>() : 0f, PedalClutch);
     public float Steer => Scripted ? ScriptSteer : steer.ReadValue<float>();    // -1..1
-    public bool Handbrake => handbrake.IsPressed();
+    public bool Handbrake => Locked || handbrake.IsPressed();
     public bool HornHeld => horn.IsPressed();
 
     public event Action HornPressed;
