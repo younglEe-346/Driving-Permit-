@@ -199,7 +199,7 @@ Credits: Barlow font, copyright 2017 The Barlow Project Authors (github.com/jpt/
 | Fuel | Car 45 L, truck 120 L, motorcycle 14 L; the gauge drops with engine load; an empty tank cuts the engine. The petrol station is west of the centre (x -66, z -21): stop under the canopy to fill up (`Game/FuelSystem`) |
 | Rain | F11 or the menu: rain particles, rain sound, wet shiny road, grey sky, 28 % less tyre grip (`Game/WeatherSystem`) |
 | Radio | Two stations, "City FM" and "Chill Wave", made in code (`Tools/radio.py`); quieter while the examiner talks (`Game/RadioPlayer`) |
-| Examiner voice | Spoken instructions and fault calls in English, made offline with the Windows voice (`Tools/voice.ps1`, `Assets/Audio/Voice`, `Game/ExaminerVoice`). In French the voice stays silent (no French voice was installed) and the text is shown |
+| Examiner voice | Spoken instructions and fault calls in English and French, made with a natural neural voice (`Tools/voice_neural.py`, `Assets/Audio/Voice`, `Game/ExaminerVoice`). In French the voice stays silent (no French voice was installed) and the text is shown |
 | City bus | A 10.5 m blue bus joins the traffic: slower, and it pulls up for about 7 s every 180 m or so (never in or near a junction), like a bus stop (`AICar` bus mode, `Editor/TrafficBuilder.Special`) |
 | Ambulance | About every 3 minutes (first after 70 s) an ambulance with flashing blue lights and a two-tone siren comes up behind you. Slow down: it moves out and goes round you. Keep driving in its way and it is a Minor fault (`Traffic/AmbulanceDispatcher`, `Traffic/EmergencyVehicle`, `Rules/EmergencyRule`). Not in missions |
 
@@ -252,8 +252,7 @@ screenshot at each step, writes the frame rates to `autoplay.txt` and quits (`Ga
 - AI cars cross a junction one at a time, and they wait behind a parked player instead of overtaking
   (only the ambulance goes round you).
 - The fault replay moves only your car; the other cars show where they are now.
-- No French examiner voice: Windows here has only English voices. Install a French voice pack
-  (Settings > Time & language > Speech), then run `Tools/voice.ps1 -French` to make the French clips.
+- The examiner voice clips are made with Microsoft's online neural voices (`Tools/voice_neural.py`, needs internet and `pip install edge-tts` only to re-make them); the game itself plays the saved wav files offline. `Tools/voice.ps1` is the old robotic Windows voice.
 - The motorcycle cannot fall over (the stabiliser holds it up), and the exam rules and parking bay
   are the car's: the truck does not fit the parking bay.
 - Civilians use NavMesh obstacle avoidance at low quality: in a crowd two can briefly overlap.
