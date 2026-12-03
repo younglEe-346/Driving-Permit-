@@ -261,6 +261,11 @@ screenshot at each step, writes the frame rates to `autoplay.txt` and quits (`Ga
 - After moving roads or pavements by hand, run Rebuild Town again or civilians walk on the old NavMesh.
 - Steering-wheel pedals use a one-time setup in Settings because pedal axes differ by brand; not tested on hardware.
 - In the Editor, turn off "VSync" in the Game view, or F1 / F2 cannot change the frame rate.
+- Bus stops only have shelters and waiting queues: the bus does not stop at them for the people (the AI bus has its own pull-ups).
+- There is one roundabout (the second one planned for the north was not built).
+- A damaged car can lose a headlamp (it goes dark) but the lens does not visibly break.
+- Police pursuit works on the road network: if you leave it (grass, bridge rails) they lose the line to you and the "LOSING THEM" countdown can start.
+- The highway ring and the tunnel are for driving round: no exam rule or mission uses them.
 - Leftovers from the URP template (SampleScene, TutorialInfo, InputSystem_Actions) are unused.
 
 ## Hand-in checklist
