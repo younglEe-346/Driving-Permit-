@@ -153,7 +153,7 @@ PlayMode removes the wandering civilians after counting them, so exam tests stay
 | Car physics | Low centre of mass + anti-roll bars (`VehicleStability`), steering lock 32 deg at 10 km/h down to 6 deg at 80 (`SteeringLimit`), ABS on every wheel (`AbsChannel`) | a few raycasts per wheel (WheelCollider) |
 | Minimap + satnav | Round heading-up minimap (top-right), blue exam-route line, turn-by-turn panel: arrow, distance, what to do (`RouteGuide`, `RouteNavigator`, `Minimap`, `RouteInstructionDisplay`). Off-route warning. Route = the suggested exam route below | 1 camera at 256 px, no shadows / post-FX; every other frame on Low |
 | Car lights | Headlights (L), tail lights with headlights, brake lights, reverse lights (`TailLights`) | material swap only on change |
-| AI traffic | 12 cars in 6 colours (no school sign) on a lane network generated from the roads: 137 one-way lanes, curved turns, an anticlockwise roundabout ring, U-turns at dead ends (`TrafficBuilder`, `TrafficNetwork`). Each car (`AICar`) uses the Intelligent Driver Model (`FollowingModel`): keeps a time gap to the car ahead, stops at red (and at amber when it can), makes a 1 s full stop at STOP signs, gives way at occupied zebras, stops for the player's car and pedestrians on its path, takes one junction at a time (`JunctionReservations`), slows before bends, indicates before turns, brake lights, lamps at night. Being hit while standing still, or by an AI car, is not your fault | kinematic bodies (no wheel physics), 1 overlap query per car per step, no per-frame allocations |
+| AI traffic | 20 cars in 6 colours (no school sign) on a lane network generated from the roads: 137 one-way lanes, curved turns, an anticlockwise roundabout ring, U-turns at dead ends (`TrafficBuilder`, `TrafficNetwork`). Each car (`AICar`) uses the Intelligent Driver Model (`FollowingModel`): keeps a time gap to the car ahead, stops at red (and at amber when it can), makes a 1 s full stop at STOP signs, gives way at occupied zebras, stops for the player's car and pedestrians on its path, takes one junction at a time (`JunctionReservations`), slows before bends, indicates before turns, brake lights, lamps at night. Being hit while standing still, or by an AI car, is not your fault | kinematic bodies (no wheel physics), 1 overlap query per car per step, no per-frame allocations |
 | Bigger town | South Road, Market Street (30, school zone), Mill Street (40), East/West Streets extended, 8 new STOPs, 2 new zebras, 7 new turn zones | static, batched |
 | Buildings | Generated meshes with real window bays, shop fronts, doors, floor bands, parapets, rooftop units; one 256x128 facade atlas | 4 materials total |
 | Day / night | `DayClock` (pure C#) + `DayNightCycle`: 24 real minutes per day, sun/moon, sky, ambient, fog. F8 skips 3 h | 1 directional light |
@@ -228,6 +228,19 @@ Credits: Barlow font, copyright 2017 The Barlow Project Authors (github.com/jpt/
 `Builds/Windows/DrivingPermit.exe`. Start it with `-autoplay -autoplayOut <folder>` and it drives
 a short tour on its own (drive, cockpit view, look left, reverse, rain, ambulance, menu), saves a
 screenshot at each step, writes the frame rates to `autoplay.txt` and quits (`Game/AutoplayTour`).
+
+## Round 5 (a bigger, livelier town)
+
+| Feature | What it is |
+|---|---|
+| Floating island | The town sits on a floating rock island with clouds, an edge barrier and a highway ring road (90 km/h) round it. Blender props: rock underside, tunnel, bus shelters, market stalls, fountain, petrol station (`Editor/TownBuilder.Round5Map`, `Tools/blender_build_props.py`) |
+| River and bridges | A river runs north to south on the west side; Boulevard, North Road and the ring cross it on bridges |
+| Tunnel and hill | A tunnel through a terraced hill on the east side of Boulevard, with lamps and a highway petrol station |
+| More roads | Mill Street and Market Street go on to the north ring, North Road to the west ring, Rue East to the east ring; a second signalised crossroad on Rue East; outer rows of buildings fill the margins |
+| Police chase | Speed-camera or reckless offences start a 3-star chase. They head for you, match your speed and catch up, roadblocks appear ahead, and stopping next to them is a bust. Lose them (out of sight and 130 m away) and a "LOSING THEM" countdown runs, then the chase ends (`Game/PoliceDispatcher`, `Traffic/AICar` pursuit mode) |
+| Solid ambulance | The ambulance is a real obstacle: hit it and it is your fault |
+| Town life | Skid marks, honking traffic, pedestrians that jump at a horn or a very fast car and open umbrellas in the rain, a park with pond and trees, birds, bus shelters with waiting queues (`Civilians/BusStop`) |
+| Damage you can see | Crashes darken the body and can break a headlamp; an AI car that is hit stops with its hazards on for a few seconds (`Game/CarDamage`, `Car/Headlights`) |
 
 ## Known limitations
 
