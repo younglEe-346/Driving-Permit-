@@ -1,14 +1,14 @@
 """Makes the examiner clips with Microsoft's neural voices (edge-tts), much more human than the
 Windows desktop voice. Needs internet once; the clips are normal wav files the game plays offline.
   pip install edge-tts   (and ffmpeg on the PATH)
-  python Tools/voice_neural.py [--out Assets/Audio/Voice] [--en-voice en-GB-SoniaNeural] [--fr-voice fr-FR-DeniseNeural]
+  python Tools/voice_neural.py [--out Assets/Audio/Voice] [--en-voice en-GB-RyanNeural] [--fr-voice fr-FR-DeniseNeural]
 The phrases are read from Tools/voice.ps1 so both scripts stay in step."""
 import argparse, asyncio, re, subprocess, sys, tempfile, pathlib
 import edge_tts
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--out", default="Assets/Audio/Voice")
-ap.add_argument("--en-voice", default="en-GB-SoniaNeural")
+ap.add_argument("--en-voice", default="en-GB-RyanNeural")
 ap.add_argument("--fr-voice", default="fr-FR-DeniseNeural")
 ap.add_argument("--rate", default="-4%")
 a = ap.parse_args()
