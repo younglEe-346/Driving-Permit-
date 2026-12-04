@@ -19,6 +19,9 @@ public partial class DemoDirector
         Vector3 f = car.Forward; f.y = 0f; f.Normalize();
         Vector3 r = Vector3.Cross(Vector3.up, f);
         Vector3 p = car.Position;
+        // nobody on the pavement where the car stops
+        foreach (Civilian c in FindObjectsByType<Civilian>(FindObjectsSortMode.None))
+            if (Flat(c.transform.position - (p + f * 12f + r * 3f)) < 16f) Destroy(c.gameObject);
         float v = Mathf.Max(car.SpeedKmh, 12f);
         pilot.DriveThrough(new[] { p + f * (6f + v * 0.25f) + r * side * 0.6f, p + f * (14f + v * 0.35f) + r * side }, Mathf.Min(v, 22f));
         yield return Until(() => pilot.Arrived && car.IsStopped, 10f);
@@ -63,7 +66,7 @@ public partial class DemoDirector
     IEnumerator Town()
     {
         overlay.Hud(false);
-        film.Orbit(Roundabout, null, 46f, 20f, 9f, 200f, 50f);
+        film.Orbit(Roundabout, null, 52f, 36f, 9f, 200f, 50f);
         yield return Wait(0.3f);
         yield return Card("Chapter 4", "A living town", "AI drivers · buses · pedestrians · day and night", 3.2f, 0.6f);
         Label("AI traffic", "Same rules as you: give way, lights, STOP signs, safe distance");
@@ -191,7 +194,9 @@ public partial class DemoDirector
         pilot.Signals = true;
         pilot.Follow(pilot.Toward(Roundabout), 0.95f);
         yield return Wait(2f);
-        bool spawned = amb != null && amb.SpawnNow();
+        bool spawned = false;
+        float tries = Now + 12f;
+        while (!spawned && Now < tries) { spawned = amb != null && amb.SpawnNow(); if (!spawned) yield return Wait(0.5f); }
         Cue("ambulance " + spawned);
         film.Drone(car.transform, 16f, 6.5f, -6f, 55f);
         Label("Ambulance", "Siren behind you: pull over and let it pass");
@@ -218,8 +223,9 @@ public partial class DemoDirector
         if (child)
         {
             yield return Say("ev_2");
-            yield return Until(() => dash.Child == null || Flat(dash.Child.transform.position - car.Position) < 24f, 10f);
+            yield return Until(() => dash.Child == null || dash.ChildInLane || Flat(dash.Child.transform.position - car.Position) < 26f, 10f);
             pilot.Stop();
+            yield return Until(() => dash.Child == null || dash.ChildInLane, 6f);
             yield return Until(() => dash.Child == null || !dash.ChildInLane, 12f);
             yield return Wait(1.5f);
             pilot.Follow(pilot.Toward(Roundabout), 0.95f);
@@ -299,11 +305,12 @@ public partial class DemoDirector
         View(CameraFollow.View.Chase);
         yield return Wait(0.3f);
         yield return Card("Chapter 8", "Speed camera and police", "Free drive: flashed, chased, busted");
-        ClearTraffic(new Vector3(-60f, 0f, 0f), 50f);
-        Launch(new Vector3(-28f, 0.6f, 2f), 270f, 45f);
+        ClearTraffic(new Vector3(-120f, 0f, 0f), 115f);
+        Launch(new Vector3(-28f, 0.6f, 2f), 270f, 60f);
         pilot.Signals = false;
         pilot.MaxKmh = 95f;
         pilot.Follow(pilot.Toward(new Vector3(-600f, 0f, 2f)), 1.75f);
+        if (pilot.Pacer != null) pilot.Pacer.IgnoreSignals = true;   // a speeder runs the lights too
         Label("Speed camera", "On the Boulevard, by the car park");
         yield return Say("pol_1");
         yield return Until(() => police != null && police.Active, 10f);
@@ -341,20 +348,20 @@ public partial class DemoDirector
         yield return Say("isl_1");
         yield return Wait(7f);
 
-        ClearTraffic(new Vector3(230f, 0f, 0f), 70f);
-        Launch(new Vector3(175f, 0.6f, -2f), 90f, 45f);
+        ClearTraffic(new Vector3(298f, 0f, -40f), 120f);
+        Launch(new Vector3(298f, 0.6f, -120f), 0f, 80f);
         pilot.Signals = true;
-        pilot.Follow(pilot.Toward(new Vector3(420f, 0f, -2f)), 1f);
+        pilot.Follow(pilot.Toward(new Vector3(298f, 0f, 330f)), 1f);
+        if (pilot.Pacer != null) pilot.Pacer.IgnoreSignals = true;
         overlay.Hud(true);
-        film.Drone(car.transform, 14f, 6f, 5f, 55f);
-        Label("Tunnel and service station", "Through the hill to the highway");
+        film.Drone(car.transform, 16f, 7f, 6f, 55f);
+        Label("Ring highway · tunnel hill · service station", "90 km/h round the island");
         yield return Say("isl_2");
-        yield return Wait(4f);
+        yield return Wait(6f);
         View(CameraFollow.View.Chase);
-        yield return Until(() => car.Position.x > 300f, 16f);
-        yield return Wait(2f);
+        yield return Wait(6f);
         overlay.Hud(false);
-        film.Glide(new Vector3(-180f, 45f, -70f), new Vector3(-230f, 0f, 0f), new Vector3(-270f, 28f, 70f), new Vector3(-230f, 0f, 0f), 8f, 50f);
+        film.Glide(new Vector3(-170f, 75f, -90f), new Vector3(-230f, 0f, 0f), new Vector3(-280f, 55f, 80f), new Vector3(-230f, 0f, 0f), 8f, 50f);
         Label("Bridges", "Four bridges over the river");
         yield return Wait(8f);
         NoLabel();
