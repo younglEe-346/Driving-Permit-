@@ -6,7 +6,7 @@ using UnityEngine;
 public static class ExtraChecks
 {
     public static bool ForceInTests;
-    public static bool On => !Application.isBatchMode || ForceInTests;
+    public static bool On => (!Application.isBatchMode || ForceInTests) && !DemoMode.Classic;
 }
 
 /// <summary>

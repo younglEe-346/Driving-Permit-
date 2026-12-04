@@ -24,6 +24,8 @@ public class CarInput : MonoBehaviour
     /// <summary>The -autoplay self-test drives through these instead of the keys.</summary>
     public static bool Scripted;
     public static float ScriptThrottle, ScriptBrake, ScriptSteer, ScriptClutch;
+    /// <summary>Scripted handbrake and horn (demo video autopilot).</summary>
+    public static bool ScriptHandbrake, ScriptHorn;
 
     /// <summary>Extra pedal input from a calibrated wheel (PedalSetup), 0..1 each; -1 = none.</summary>
     public static float PedalThrottle = -1f, PedalBrake = -1f, PedalClutch = -1f;
@@ -37,8 +39,8 @@ public class CarInput : MonoBehaviour
     /// <summary>Clutch pedal, 0 = up, 1 = fully down (keyboard: Left Shift).</summary>
     public float Clutch => Scripted ? ScriptClutch : Mathf.Max(clutch != null ? clutch.ReadValue<float>() : 0f, PedalClutch);
     public float Steer => Scripted ? ScriptSteer : steer.ReadValue<float>();    // -1..1
-    public bool Handbrake => Locked || handbrake.IsPressed();
-    public bool HornHeld => horn.IsPressed();
+    public bool Handbrake => Locked || (Scripted && ScriptHandbrake) || handbrake.IsPressed();
+    public bool HornHeld => ScriptHorn || horn.IsPressed();
 
     public event Action HornPressed;
     public event Action HornReleased;
@@ -134,4 +136,14 @@ public class CarInput : MonoBehaviour
     public void PressHazards() => HazardsPressed?.Invoke();
     public void PressGearUp() => GearUpPressed?.Invoke();
     public void PressGearDown() => GearDownPressed?.Invoke();
+    public void PressLights() => LightsToggled?.Invoke();
+    public void PressIndicatorLeft() => IndicatorLeftPressed?.Invoke();
+    public void PressIndicatorRight() => IndicatorRightPressed?.Invoke();
+    public void PressWipers() => WipersPressed?.Invoke();
+    public void SetHorn(bool on)
+    {
+        if (on == ScriptHorn) return;
+        ScriptHorn = on;
+        if (on) HornPressed?.Invoke(); else HornReleased?.Invoke();
+    }
 }

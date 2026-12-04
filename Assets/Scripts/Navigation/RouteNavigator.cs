@@ -35,6 +35,8 @@ public class RouteNavigator : MonoBehaviour
     Vector3[] linePoints;
 
     public bool Ready => guide != null;
+    /// <summary>The exam route, in order (demo autopilot).</summary>
+    public System.Collections.Generic.IReadOnlyList<Step> Steps => route;
     public Maneuver NextManeuver => guide.Finished ? Maneuver.Park : guide.NextManeuver.Maneuver;
     public string Instruction => guide.OffRoute ? "Off route: return to the blue line"
                                : guide.Finished ? finishedText : guide.NextManeuver.Text;

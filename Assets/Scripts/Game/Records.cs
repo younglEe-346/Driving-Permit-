@@ -10,7 +10,7 @@ using UnityEngine;
 /// </summary>
 public static class Records
 {
-    const string P = "dp.rec.";
+    static string P => DemoMode.On ? "dp.demo.rec." : "dp.rec.";   // the demo video keeps its own records
 
     public static int Exams => PlayerPrefs.GetInt(P + "exams", 0);
     public static int Passes => PlayerPrefs.GetInt(P + "passes", 0);

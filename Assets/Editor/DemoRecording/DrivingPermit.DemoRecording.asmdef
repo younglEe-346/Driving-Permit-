@@ -1,0 +1,28 @@
+{
+    "name": "DrivingPermit.DemoRecording",
+    "rootNamespace": "",
+    "references": [
+        "DrivingPermit.Runtime",
+        "Unity.Recorder",
+        "Unity.Recorder.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "DP_RECORDER"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.recorder",
+            "expression": "5.0.0",
+            "define": "DP_RECORDER"
+        }
+    ],
+    "noEngineReferences": false
+}

@@ -1,0 +1,69 @@
+# Demo video narration: key|text. Tools/demo/narration.py turns each line into a wav (neural voice)
+# and writes durations.txt; DemoDirector plays the scenes around these durations.
+
+intro_1|This is Driving Permit: a driving exam simulator built in Unity. A whole town on a floating island, with traffic, pedestrians, weather, and an examiner who judges every move you make.
+intro_2|Let's take the exam.
+
+exam_1|Every exam starts with the same check: seatbelt on, left indicator, and a look over the left shoulder. The examiner watches all three.
+exam_2|The satnav guides you along the exam route, with a heading-up minimap, the next instruction, and its distance.
+exam_views|There are three camera views: the chase camera, the driver's seat with working mirrors, and the front view.
+exam_zebra|At a zebra crossing, pedestrians come first. Driving onto it while someone is crossing is a serious fault.
+exam_light|At a red light you stop before the line, and go when it turns green.
+exam_round|At the roundabout, give way to the traffic already on it, then take the first exit with the right indicator on.
+exam_turn|Every turn needs the indicator, and a look over that shoulder in the seconds before.
+exam_stop|A STOP sign means a full stop before the line, not a rolling one.
+exam_limits|Speed limits change from street to street: fifty, forty, thirty near the school. The sign on the screen always shows the current one.
+exam_park|Last test: reverse into the coned bay. The reversing camera, with its guide lines and parking beeps, helps.
+exam_pass|Handbrake on, the parking is judged, and the exam is over: passed, with the full report.
+
+rules_1|Now the examiner's rules, tested one by one: the eight testing points of the project brief, staged in the real town.
+tp1|Testing point one: speeding. Fifty-five in a fifty zone for three seconds gives exactly one minor fault, not one per frame.
+tp2a|Testing point two: the STOP sign. A full stop before the line: no fault.
+tp2b|Rolling over the line at three kilometres an hour is not a stop. Serious fault.
+tp3a|Testing point three: traffic lights. The light turns amber just as the car reaches the line. Going on is allowed.
+tp3b|But driving in on red is a serious fault.
+tp4a|Testing point four: indicators. A right turn with no indicator: minor fault.
+tp4b|Indicator on before the turn, cancelled after it: no fault.
+tp4c|Indicator left on after the turn: minor fault.
+tp5|Testing point five: the parking test, judged on three placed positions. Pose A, straight and centred: pass.
+tp5b|Pose B, fifteen degrees off: fail.
+tp5c|Pose C, two and a half metres out of the bay: fail.
+tp6a|Testing point six: honest physics. The trip meter divides the distance by the time, and it matches the speedometer.
+tp6b|At full lock and twenty kilometres an hour, the car turns on its wheels. It does not slide sideways.
+tp7|Testing point seven: the report. Every fault, with its time and its place, numbered on the fault map. One serious fault, or five minor ones, and the exam is failed.
+tp7b|And any fault can be replayed, straight from the map.
+tp8|Testing point eight: frame rate. The same drive, pedal for pedal, at thirty and at a hundred and forty-four frames per second. Same speed, same distance.
+
+town_1|The town is alive. AI drivers follow the same rules as you: they give way at the roundabout, stop at red lights and STOP signs, and keep their distance.
+town_2|Buses run their line and stop at every shelter, while pedestrians walk the pavements and cross at the zebras.
+town_3|There is a park with a pond and birds, and a full day and night cycle.
+
+veh_1|Three vehicles to drive: the car, a heavy truck,
+veh_2|and a motorcycle that leans into the bends.
+veh_3|Each one has its own engine sound, its own weight, and its own cameras. An optional manual gearbox even lets you stall.
+
+wx_1|Rain makes the road wet and slippery. The wipers clear the windscreen, and braking takes longer.
+wx_2|At night the street lamps come on, and the examiner expects your headlights on.
+
+ev_1|Road events keep you alert. An ambulance with its siren behind you: pull over and let it pass.
+ev_2|A ball rolls into the road, and a child runs after it. You have to stop in time.
+ev_3|A flat tyre pulls the car to one side. Stop on the right, hazard lights on, and roadside help changes the wheel.
+ev_4|And crashes leave their mark. The damage depends on the impact energy, and the car you hit stops with its hazard lights on.
+
+pol_1|In free drive, speed past a camera, and it flashes.
+pol_2|The police come after you. Keep running, and the chase grows, one star at a time.
+pol_3|Stop near them, and you are busted, with a fine in your records.
+
+isl_1|The town grew into a whole island: a ring highway at ninety kilometres an hour,
+isl_2|a tunnel through the hill, a service station, and four bridges over the river.
+
+menu_1|Everything starts from the main menu: the exam, free drive, missions, records, and settings.
+menu_3|Settings cover the graphics, the sound, the weather, the radio, a manual gearbox, and road events.
+menu_2|And the whole game, examiner voice included, also plays in French.
+menu_4|Records keep your exam results, your mission stars, and your badges.
+mis_1|Missions are short jobs against the clock. Here, a hill start: stop at the line on the slope, then pull away without rolling back.
+mis_2|Done in time, and without faults: three stars.
+
+hood_1|Under the hood, every rule is plain C sharp, outside Unity. More than two hundred and sixty automated tests check the rules, the physics, and the real town.
+hood_2|Three graphics tiers keep it smooth, even on a modest laptop.
+outro_1|Driving Permit. Learn the rules, pass the exam, then explore the island. Thanks for watching.

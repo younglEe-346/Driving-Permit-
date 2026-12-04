@@ -26,15 +26,15 @@ public static class GameSession
 
     public static bool French
     {
-        get => PlayerPrefs.GetInt("dp.lang", 0) == 1;
-        set { PlayerPrefs.SetInt("dp.lang", value ? 1 : 0); Changed(); }
+        get => DemoMode.On ? DemoMode.French : PlayerPrefs.GetInt("dp.lang", 0) == 1;
+        set { if (DemoMode.On) DemoMode.French = value; else PlayerPrefs.SetInt("dp.lang", value ? 1 : 0); Changed(); }
     }
 
     /// <summary>0..1</summary>
     public static float Volume
     {
-        get => PlayerPrefs.GetFloat("dp.volume", 0.8f);
-        set { PlayerPrefs.SetFloat("dp.volume", Mathf.Clamp01(value)); AudioListener.volume = Volume; Changed(); }
+        get => DemoMode.On ? 1f : PlayerPrefs.GetFloat("dp.volume", 0.8f);
+        set { if (!DemoMode.On) PlayerPrefs.SetFloat("dp.volume", Mathf.Clamp01(value)); AudioListener.volume = Volume; Changed(); }
     }
 
     /// <summary>Free-look speed multiplier: 0.6, 1 or 1.6.</summary>
@@ -47,49 +47,49 @@ public static class GameSession
     /// <summary>0 = auto, 1 low, 2 medium, 3 high.</summary>
     public static int GraphicsChoice
     {
-        get => PlayerPrefs.GetInt("dp.gfx", 0);
-        set { PlayerPrefs.SetInt("dp.gfx", value); Changed(); }
+        get => DemoMode.On ? DemoMode.Graphics : PlayerPrefs.GetInt("dp.gfx", 0);
+        set { if (DemoMode.On) DemoMode.Graphics = value; else PlayerPrefs.SetInt("dp.gfx", value); Changed(); }
     }
 
     /// <summary>-1 = off, else a station index.</summary>
     public static int RadioStation
     {
-        get => PlayerPrefs.GetInt("dp.radio", -1);
-        set { PlayerPrefs.SetInt("dp.radio", value); Changed(); }
+        get => DemoMode.On ? DemoMode.Radio : PlayerPrefs.GetInt("dp.radio", -1);
+        set { if (DemoMode.On) DemoMode.Radio = value; else PlayerPrefs.SetInt("dp.radio", value); Changed(); }
     }
 
     public static bool Rain
     {
-        get => !Application.isBatchMode && !Autoplay && PlayerPrefs.GetInt("dp.rain", 0) == 1;
-        set { PlayerPrefs.SetInt("dp.rain", value ? 1 : 0); Changed(); }
+        get => DemoMode.On ? DemoMode.Rain : !Application.isBatchMode && !Autoplay && PlayerPrefs.GetInt("dp.rain", 0) == 1;
+        set { if (DemoMode.On) DemoMode.Rain = value; else PlayerPrefs.SetInt("dp.rain", value ? 1 : 0); Changed(); }
     }
 
     /// <summary>Manual gearbox with a clutch (car and truck). Off in automated tests unless forced.</summary>
     public static bool ManualGears
     {
-        get => (ForceManualInTests || (!Application.isBatchMode && !Autoplay)) && PlayerPrefs.GetInt("dp.manual", 0) == 1 || ForceManualInTests;
-        set { PlayerPrefs.SetInt("dp.manual", value ? 1 : 0); Changed(); }
+        get => DemoMode.On ? DemoMode.Manual : (ForceManualInTests || (!Application.isBatchMode && !Autoplay)) && PlayerPrefs.GetInt("dp.manual", 0) == 1 || ForceManualInTests;
+        set { if (DemoMode.On) DemoMode.Manual = value; else PlayerPrefs.SetInt("dp.manual", value ? 1 : 0); Changed(); }
     }
     public static bool ForceManualInTests;
 
     /// <summary>Surprise road events: flat tyres, a child running out, the police (on by default).</summary>
     public static bool RoadEvents
     {
-        get => PlayerPrefs.GetInt("dp.events", 1) == 1;
-        set { PlayerPrefs.SetInt("dp.events", value ? 1 : 0); Changed(); }
+        get => DemoMode.On ? DemoMode.RoadEvents : PlayerPrefs.GetInt("dp.events", 1) == 1;
+        set { if (DemoMode.On) DemoMode.RoadEvents = value; else PlayerPrefs.SetInt("dp.events", value ? 1 : 0); Changed(); }
     }
 
     /// <summary>Police and ambulance in free drive. Off by default so free drive is calm (the exam keeps its ambulance).</summary>
     public static bool FreeDriveEmergency
     {
-        get => Autoplay || PlayerPrefs.GetInt("dp.freeems", 0) == 1;
-        set { PlayerPrefs.SetInt("dp.freeems", value ? 1 : 0); Changed(); }
+        get => DemoMode.On ? DemoMode.Emergency : Autoplay || PlayerPrefs.GetInt("dp.freeems", 0) == 1;
+        set { if (DemoMode.On) DemoMode.Emergency = value; else PlayerPrefs.SetInt("dp.freeems", value ? 1 : 0); Changed(); }
     }
 
     public static bool Voice
     {
-        get => PlayerPrefs.GetInt("dp.voice", 1) == 1;
-        set { PlayerPrefs.SetInt("dp.voice", value ? 1 : 0); Changed(); }
+        get => DemoMode.On || PlayerPrefs.GetInt("dp.voice", 1) == 1;
+        set { if (!DemoMode.On) PlayerPrefs.SetInt("dp.voice", value ? 1 : 0); Changed(); }
     }
 
     static void Changed()

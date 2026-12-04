@@ -320,6 +320,15 @@ public class AICar : MonoBehaviour
 
     public int Indicating => indicating;
 
+    /// <summary>Demo autopilot: picks the next lane at a fork instead of chance (null = chance).</summary>
+    public System.Func<int[], int> Chooser { get; set; }
+    /// <summary>Demo autopilot: scales the lane speed limits (1 = the limit).</summary>
+    public float SpeedFactor { get => factor; set => factor = value; }
+    /// <summary>Point and direction <paramref name="offset"/> metres from the car centre along its route.</summary>
+    public Vector3 PointAlongRoute(float offset, out Vector3 dir) => RoutePoint(offset, out dir);
+    /// <summary>Lanes the car will drive next (the first is the one it is on).</summary>
+    public IReadOnlyList<int> Route => route;
+
     // ------------------------------------------------------------------ route
 
     void ExtendRoute()
@@ -335,6 +344,7 @@ public class AICar : MonoBehaviour
 
     int PickNext(int[] next)
     {
+        if (Chooser != null && next.Length > 1) return Chooser(next);
         if (ChaseTarget == null || next.Length == 1) return next[random.Next(next.Length)];
         int best = next[0];
         float bestD = float.PositiveInfinity;

@@ -55,7 +55,7 @@ public class AmbulanceDispatcher : MonoBehaviour
         if (runner.IsFinished) return;
         if (current == null)
         {
-            if (!Allowed || AllowInTests) return;                 // tests call SpawnNow themselves
+            if (!Allowed || AllowInTests || DemoMode.On) return;   // tests and the demo video call SpawnNow themselves
             nextAt -= Time.deltaTime;
             if (nextAt <= 0f) { nextAt = Mathf.Lerp(every.x, every.y, (float)random.NextDouble()); SpawnNow(); }
             return;
