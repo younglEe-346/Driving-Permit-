@@ -18,7 +18,7 @@ using UnityEngine;
 static class DemoRecorder
 {
     const string Flag = "dp.demo.recording";
-    const float MaxMinutes = 12f;
+    const float MaxMinutes = 45f;
     static RecorderController controller;
     static double startedAt;
 

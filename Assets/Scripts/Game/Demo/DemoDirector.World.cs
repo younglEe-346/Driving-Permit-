@@ -27,6 +27,47 @@ public partial class DemoDirector
         yield return Until(() => pilot.Arrived && car.IsStopped, 10f);
     }
 
+    /// <summary>Shows the game menu alone: its canvas on, everything else on that canvas faded out.</summary>
+    void OnlyMenu()
+    {
+        GameObject root = GameObject.Find("Game menu");
+        if (root == null) return;
+        Canvas own = root.GetComponentInParent<Canvas>().rootCanvas;
+        own.enabled = true;
+        for (Transform t = root.transform; t != own.transform; t = t.parent)
+            foreach (Transform other in t.parent)
+                if (other != t) (other.TryGetComponent(out CanvasGroup g) ? g : other.gameObject.AddComponent<CanvasGroup>()).alpha = 0f;
+    }
+
+    /// <summary>Drives the ambulance up from behind, out round the car and away, then removes it.</summary>
+    IEnumerator PassBy(AICar a)
+    {
+        a.enabled = false;
+        Vector3 f = car.Forward; f.y = 0f; f.Normalize();
+        Vector3 left = -Vector3.Cross(Vector3.up, f);
+        Vector3 origin = car.Position;
+        origin.y = a.transform.position.y;
+        float along = -42f, side = 0f;
+        while (a != null)
+        {
+            float rel = along - Vector3.Dot(car.Position - origin, f);       // metres ahead of the player
+            if (rel > 45f) break;
+            float want = rel > -16f && rel < 14f ? 3f : 0f;
+            side = Mathf.MoveTowards(side, want, 3f * Time.deltaTime);
+            along += (rel < -20f ? 9f : 11f) * Time.deltaTime;
+            a.transform.SetPositionAndRotation(origin + f * along + left * side, Quaternion.LookRotation(f));
+            // oncoming cars are removed behind the camera, before they can drive through the ambulance
+            foreach (AICar o in FindObjectsByType<AICar>(FindObjectsSortMode.None))
+            {
+                Vector3 d = o.transform.position - car.Position;
+                if (o != a && o != pilot.Pacer && !o.IsEmergency && Vector3.Dot(d, f) > 18f && Vector3.Dot(d, f) < 130f && Mathf.Abs(Vector3.Dot(d, left)) < 10f)
+                    Destroy(o.gameObject);
+            }
+            yield return null;
+        }
+        if (a != null) Destroy(a.gameObject);
+    }
+
     /// <summary>Skips the clock forward to <paramref name="hour"/> (0-24).</summary>
     void SkipTo(float hour)
     {
@@ -100,6 +141,7 @@ public partial class DemoDirector
         var switcher = FindFirstObjectByType<VehicleSwitcher>();
         View(CameraFollow.View.Chase);
         yield return Wait(0.3f);
+        overlay.Hud(false);
         yield return Card("Chapter 5", "Three vehicles", "Car · truck · motorcycle");
         pilot.Signals = true;
         pilot.Follow(pilot.Toward(Roundabout), 0.95f);
@@ -130,6 +172,7 @@ public partial class DemoDirector
         yield return Wait(5f);
         film.Drone(car.transform, 7f, 1.6f, 3.5f, 55f);
         yield return Wait(6f);
+        overlay.Hud(true);
         View(CameraFollow.View.Driver);
         Label("Every vehicle", "Its own engine sound, mass and cameras");
         yield return Say("veh_3");
@@ -146,6 +189,7 @@ public partial class DemoDirector
     IEnumerator Weather()
     {
         var weather = FindFirstObjectByType<WeatherSystem>();
+        overlay.Hud(false);
         View(CameraFollow.View.Chase);
         yield return Wait(0.3f);
         yield return Card("Chapter 6", "Weather and night", "Rain · wipers · wet roads · street lamps · headlights");
@@ -158,9 +202,11 @@ public partial class DemoDirector
         yield return Wait(2.5f);
         input.PressWipers();
         Cue("wipers");
+        overlay.Hud(true);
         View(CameraFollow.View.Driver);
         Label("Wipers", "They sweep the drops off the windscreen");
         yield return Wait(6f);
+        overlay.Hud(false);
         View(CameraFollow.View.Chase);
         yield return Wait(2f);
         yield return Quiet();
@@ -197,15 +243,18 @@ public partial class DemoDirector
         bool spawned = false;
         float tries = Now + 12f;
         while (!spawned && Now < tries) { spawned = amb != null && amb.SpawnNow(); if (!spawned) yield return Wait(0.5f); }
+        // for the film it comes up on a fixed line: left to the traffic rules it can sit behind a busy junction
+        ClearTraffic(car.Position, 110f);
+        if (spawned && amb.Current != null) StartCoroutine(PassBy(amb.Current));
         Cue("ambulance " + spawned);
-        film.Drone(car.transform, 16f, 6.5f, -6f, 55f);
+        film.Drone(car.transform, -12f, 6.8f, -1f, 55f);        // from ahead, looking back: the ambulance is in frame
         Label("Ambulance", "Siren behind you: pull over and let it pass");
         yield return Say("ev_1");
         yield return Until(() => amb == null || amb.Current == null || Flat(amb.Current.transform.position - car.Position) < 30f, 20f);
-        yield return PullOver();
+        yield return PullOver(1.3f);
         yield return Until(() => amb == null || amb.Current == null || Vector3.Dot(amb.Current.transform.position - car.Position, car.Forward) > 12f, 15f);
         Cue("ambulance passed");
-        yield return Wait(1.5f);
+        yield return Wait(2.5f);
         View(CameraFollow.View.Chase);
         yield return Quiet();
 
@@ -222,26 +271,46 @@ public partial class DemoDirector
         Cue("child " + child);
         if (child)
         {
+            // from beyond the child, looking back at the car that has to stop
+            Vector3 f = car.Forward; f.y = 0f; f.Normalize();
+            Vector3 r = Vector3.Cross(Vector3.up, f);
+            Vector3 spot = dash.Child.transform.position - r * 3.6f;      // the child starts on the kerb
+            spot.y = 0f;
+            ClearTraffic(spot, 70f);
+            film.Glide(spot + f * 9f - r * 3.2f + Vector3.up * 2.5f, spot - f * 4f + Vector3.up * 0.9f,
+                       spot + f * 7f - r * 3.6f + Vector3.up * 2.2f, spot - f * 4f + Vector3.up * 0.9f, 7f, 48f);
             yield return Say("ev_2");
             yield return Until(() => dash.Child == null || dash.ChildInLane || Flat(dash.Child.transform.position - car.Position) < 26f, 10f);
             pilot.Stop();
             yield return Until(() => dash.Child == null || dash.ChildInLane, 6f);
             yield return Until(() => dash.Child == null || !dash.ChildInLane, 12f);
             yield return Wait(1.5f);
+            View(CameraFollow.View.Chase);
             pilot.Follow(pilot.Toward(Roundabout), 0.95f);
             yield return Quiet();
         }
 
-        // ---- the flat tyre
-        yield return Until(() => car.SpeedKmh > 25f, 10f);
+        // ---- the flat tyre, on the long straight of the Boulevard
+        ClearTraffic(new Vector3(-100f, 0f, 0f), 110f);
+        Launch(new Vector3(-30f, 0.6f, 2f), 270f, 30f);
+        var straight = new Vector3[16];                          // close points: the pilot holds the lane against the pull
+        for (int i = 0; i < straight.Length; i++) straight[i] = new Vector3(-42f - 12f * i, 0f, 1.4f);
+        pilot.DriveThrough(straight, 30f);
+        View(CameraFollow.View.Chase);
+        Cue("segment\tflat");
+        yield return Wait(1f);
         bool isFlat = flat != null && flat.StartFlat();
         Cue("flat " + isFlat);
         Label("Flat tyre", "It pulls to one side: stop on the right, hazard lights on");
         yield return Say("ev_3");
         yield return Wait(2.5f);
-        yield return PullOver();
+        yield return PullOver(1.1f);
         if (signals != null) signals.SetHazards(true);
-        film.Orbit(Vector3.zero, car.transform, 8f, 2.6f, 14f, 60f, 50f);
+        Vector3 ahead = car.Forward; ahead.y = 0f; ahead.Normalize();
+        Vector3 kerbSide = Vector3.Cross(Vector3.up, ahead);
+        Vector3 here = car.Position;                              // filmed from the road, clear of the buildings
+        film.Glide(here + ahead * 9f - kerbSide * 4.5f + Vector3.up * 2.2f, here + Vector3.up * 0.7f,
+                   here - ahead * 4f - kerbSide * 5.5f + Vector3.up * 2.8f, here + Vector3.up * 0.7f, 10f, 48f);
         yield return Until(() => flat == null || !flat.IsFlat, 12f);
         Cue("repaired");
         if (signals != null) signals.SetHazards(false);
@@ -308,16 +377,16 @@ public partial class DemoDirector
         ClearTraffic(new Vector3(-120f, 0f, 0f), 115f);
         Launch(new Vector3(-28f, 0.6f, 2f), 270f, 60f);
         pilot.Signals = false;
-        pilot.MaxKmh = 95f;
-        pilot.Follow(pilot.Toward(new Vector3(-600f, 0f, 2f)), 1.75f);
-        if (pilot.Pacer != null) pilot.Pacer.IgnoreSignals = true;   // a speeder runs the lights too
+        pilot.DriveThrough(new[] { new Vector3(-100f, 0f, 2f), new Vector3(-180f, 0f, 2f), new Vector3(-262f, 0f, 2f) }, 68f);
         Label("Speed camera", "On the Boulevard, by the car park");
         yield return Say("pol_1");
         yield return Until(() => police != null && police.Active, 10f);
         if (police != null && !police.Active) Cue("no flash, call " + police.Call(car.SpeedKmh, 50f));
         Cue("police " + (police != null && police.Active));
         yield return Quiet();
-        film.Drone(car.transform, 26f, 11f, 0f, 55f);
+        Cue("segment\tchase");
+        pilot.DriveThrough(new[] { new Vector3(-180f, 0f, 2f), new Vector3(-262f, 0f, 2f) }, 40f);   // so they catch up
+        film.Drone(car.transform, -13f, 6.5f, 3f, 55f);          // looking back at the police behind
         Label("Police chase", "One more star every 14 s: a second car, then a roadblock");
         yield return Say("pol_2");
         yield return Until(() => police == null || police.Level >= 2, 18f);
@@ -332,7 +401,6 @@ public partial class DemoDirector
         yield return Wait(6f);
         NoLabel();
         yield return Quiet();
-        pilot.MaxKmh = 200f;
         yield return Wait(0.5f);
     }
 
@@ -350,17 +418,15 @@ public partial class DemoDirector
 
         ClearTraffic(new Vector3(298f, 0f, -40f), 120f);
         Launch(new Vector3(298f, 0.6f, -120f), 0f, 80f);
-        pilot.Signals = true;
-        pilot.Follow(pilot.Toward(new Vector3(298f, 0f, 330f)), 1f);
-        if (pilot.Pacer != null) pilot.Pacer.IgnoreSignals = true;
-        overlay.Hud(true);
+        pilot.DriveThrough(new[] { new Vector3(298f, 0f, 0f), new Vector3(298f, 0f, 120f), new Vector3(298f, 0f, 260f) }, 85f);
+        Cue("segment\thighway");
         film.Drone(car.transform, 16f, 7f, 6f, 55f);
         Label("Ring highway · tunnel hill · service station", "90 km/h round the island");
         yield return Say("isl_2");
         yield return Wait(6f);
         View(CameraFollow.View.Chase);
         yield return Wait(6f);
-        overlay.Hud(false);
+        Cue("segment\tbridges");
         film.Glide(new Vector3(-170f, 75f, -90f), new Vector3(-230f, 0f, 0f), new Vector3(-280f, 55f, 80f), new Vector3(-230f, 0f, 0f), 8f, 50f);
         Label("Bridges", "Four bridges over the river");
         yield return Wait(8f);
@@ -374,11 +440,13 @@ public partial class DemoDirector
     IEnumerator Menu()
     {
         var menu = FindFirstObjectByType<GameMenu>();
-        overlay.Hud(true);
+        overlay.Hud(false);                                     // the driving HUD behind the menu is only clutter
         film.Orbit(new Vector3(20f, 0f, 0f), null, 190f, 80f, 4f, 60f, 50f);
         yield return Wait(0.3f);
         yield return Card("Chapter 10", "Menu, settings and missions", "English or French · records and badges · missions", 3.2f, 0.6f);
         if (menu != null) menu.ShowMain(true);
+        yield return null;
+        OnlyMenu();
         Cue("menu");
         yield return Say("menu_1");
         yield return Wait(4.5f);
@@ -419,8 +487,8 @@ public partial class DemoDirector
         Cue("mission loaded " + loaded);
 
         // hill start: stop at the line on the slope, handbrake, pull away without rolling back
-        Still(new Vector3(-21f, 3.2f, -175.5f), new Vector3(-24f, 1f, -186f), 48f);
-        pilot.DriveThrough(new[] { new Vector3(-31f, 0f, -186f), new Vector3(-23.2f, 0f, -186f) }, 11f);
+        Still(new Vector3(-20f, 6.8f, -177.5f), new Vector3(-25f, 0.5f, -186f), 48f);   // high enough to see over the guard rail
+        pilot.DriveThrough(new[] { new Vector3(-31f, 0f, -186f), new Vector3(-21f, 0f, -186f) }, 11f);   // it stops ~2 m before the last point
         yield return Until(() => pilot.Arrived && car.IsStopped, 15f);
         CarInput.ScriptHandbrake = true;
         Cue("at the line");
@@ -452,7 +520,7 @@ public partial class DemoDirector
         film.Orbit(new Vector3(20f, 0f, 10f), null, 150f, 55f, 5f, 300f, 50f);
         yield return Wait(0.3f);
         yield return Say("hood_1");
-        yield return Card("Under the hood", "260+ automated tests", "Plain C# rules, tested outside Unity  ·  PlayMode tests in the real town", 9f, 0.55f);
+        yield return Card("Under the hood", "220+ automated tests", "Plain C# rules, tested outside Unity  ·  PlayMode tests in the real town", 9f, 0.55f);
         Label("Graphics: Low", "Three tiers, picked from the machine");
         if (gfx != null) gfx.Set(GraphicsTier.Low, "demo video");
         yield return Say("hood_2");
@@ -471,9 +539,7 @@ public partial class DemoDirector
         StartCoroutine(TimeLapse(0.35f, 16f));
         yield return Wait(1f);
         yield return Say("outro_1");
-        overlay.Card("Thanks for watching", "Driving Permit", "Soulaimane Lbah  ·  ENSAM  ·  Unity 6", 0.45f);
-        Cue("card\tDriving Permit (end)");
-        yield return Wait(9f);
+        yield return Card("Thanks for watching", "Driving Permit", "Soulaimane Lbah  ·  ENSAM  ·  Unity 6", 9f);
         yield return Quiet();
         yield return Wait(1f);
     }

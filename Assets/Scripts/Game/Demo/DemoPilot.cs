@@ -187,17 +187,20 @@ public class DemoPilot : MonoBehaviour
     /// <summary>Follow a polyline of route points (the exam route): at each fork the lane whose end lies nearest the route ahead.</summary>
     public Func<int[], int> Along(IList<Vector3> route)
     {
+        int reached = 0;   // route segment of the last fork: forks come in route order
         return next =>
         {
-            // where we are on the route: the nearest segment to the pacer
-            Vector3 here = pacer != null ? pacer.transform.position : car.Position;
-            int k = 0;
+            // where we are on the route: the segment at this fork. The pacer's own position is no use here,
+            // it picks its first lanes before it has been moved to where it starts.
+            Vector3 here = network.PointOn(next[0], 0f, out _);
+            int k = reached;
             float bestHere = float.PositiveInfinity;
-            for (int i = 0; i + 1 < route.Count; i++)
+            for (int i = reached; i + 1 < route.Count && i < reached + 8; i++)
             {
                 float d = SegDist(here, route[i], route[i + 1]);
-                if (d < bestHere) { bestHere = d; k = i; }
+                if (d < bestHere - 0.5f) { bestHere = d; k = i; }
             }
+            reached = k;
             int best = next[0];
             float bestD = float.PositiveInfinity;
             foreach (int lane in next)

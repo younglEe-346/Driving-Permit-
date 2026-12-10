@@ -31,11 +31,12 @@ public partial class DemoDirector
         film.Orbit(town, null, 230f, 110f, 7f, 225f, 45f);
         yield return Wait(9f);
         Vector3 c = car.Position;
-        film.Glide(c - car.Forward * 90f + Vector3.up * 70f, c + car.Forward * 20f, c - car.Forward * 7.5f + Vector3.up * 3.5f, c + car.Forward * 4f, 5f, 55f);
+        film.Glide(c - car.Forward * 120f + Vector3.up * 100f, c + car.Forward * 10f, c - car.Forward * 45f + Vector3.up * 38f, c + car.Forward * 4f, 5f, 55f);
         yield return Quiet();
         yield return Say("intro_2");
         yield return Wait(4.6f);
         overlay.Hud(true);
+        Cue("segment\tchase");
         View(CameraFollow.View.Chase);
         yield return Wait(1.5f);
     }
@@ -78,7 +79,9 @@ public partial class DemoDirector
         bool viewsDone = false;
         while (Now - start < 420f)
         {
-            if (Now > labelOff) NoLabel();
+            if (Now > labelOff) { NoLabel(); labelOff = float.MaxValue; }
+            // a second camera for a moment: from above at the roundabout
+            if (angleUntil > 0f && Now > angleUntil) { angleUntil = 0f; View(CameraFollow.View.Chase); }
 
             // what the pacer is stopping for, once it is really slowing for it close by
             string waiting = pilot.Pacer != null && pilot.Pacer.Speed < 4f && pilot.Pacer.Gap < 25f ? pilot.Pacer.WaitingFor : "";
@@ -95,11 +98,11 @@ public partial class DemoDirector
             }
             // the roundabout (first exit): right indicator from the way in until just after the way out
             bool inRound = Mathf.Abs(car.Position.x) < 30f && Mathf.Abs(car.Position.z - 110f) < 30f;
-            if (inRound && said.Add("round_in")) { pilot.Signals = false; signals.Set(TurnSignal.Right); Cue("roundabout: right indicator"); }
+            if (inRound && said.Add("round_in")) { pilot.Signals = false; signals.Set(TurnSignal.Right); Cue("roundabout: right indicator"); film.Drone(car.transform, 13f, 13f, 0f, 55f); angleUntil = Now + 6f; }
             if (!inRound && said.Contains("round_in") && said.Add("round_out")) { signals.Set(TurnSignal.Off); pilot.Signals = true; Cue("roundabout: indicator off"); }
 
-            // the three views, once, on the long Rue East straight
-            if (!viewsDone && said.Contains("round") && Now - start > 50f && !Speaking)
+            // the three views, once, on the straight after the STOP (so the two do not share a camera)
+            if (!viewsDone && said.Contains("stop") && labelOff == float.MaxValue && car.SpeedKmh > 30f && !Speaking)
             {
                 viewsDone = true;
                 StartCoroutine(Views());
@@ -139,6 +142,8 @@ public partial class DemoDirector
         yield return Say("exam_pass");
         yield return Wait(9f);
     }
+
+    float angleUntil;
 
     IEnumerator Views()
     {

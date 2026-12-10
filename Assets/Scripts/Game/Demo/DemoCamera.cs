@@ -108,7 +108,7 @@ public class DemoCamera : MonoBehaviour
                 Vector3 s = Vector3.Cross(Vector3.up, f);
                 Vector3 want = target.position - f * droneBack + Vector3.up * droneUp + s * droneSide;
                 pos = first ? want : Vector3.Lerp(smoothPos, want, 1f - Mathf.Exp(-3f * Time.deltaTime));
-                rot = Quaternion.LookRotation(target.position + f * 6f - pos);
+                rot = Quaternion.LookRotation(target.position + f * (droneBack < 0f ? -7f : 6f) - pos);   // in front: look back past the car
                 break;
             }
         }

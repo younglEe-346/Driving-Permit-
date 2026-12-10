@@ -63,12 +63,17 @@ public partial class DemoDirector : MonoBehaviour
     IEnumerator Start()
     {
         Application.runInBackground = true;
+        // the film drives itself: a key typed while the recording window has focus must not reach the game
+        foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+            if (device is UnityEngine.InputSystem.Keyboard || device is UnityEngine.InputSystem.Pointer || device is UnityEngine.InputSystem.Gamepad)
+                UnityEngine.InputSystem.InputSystem.DisableDevice(device);
         LoadDurations();
         pilot = gameObject.AddComponent<DemoPilot>();
         film = gameObject.AddComponent<DemoCamera>();
         overlay = gameObject.AddComponent<DemoOverlay>();
         yield return null;
         Rebind();
+        if (DemoMode.Chapter != "exam" && DemoMode.Chapter != "intro") input.PressBelt();
         clock = 0f;
         IEnumerator chapter = Chapter(DemoMode.Chapter);
         if (chapter != null) yield return chapter;
@@ -93,6 +98,7 @@ public partial class DemoDirector : MonoBehaviour
         var gfx = FindFirstObjectByType<GraphicsQuality>();
         if (gfx != null) gfx.Set(GraphicsTier.High, "demo video");
         ShowDebug(false);
+        FilmLook();
         var help = FindFirstObjectByType<HelpPanel>();
         if (help != null && help.IsOpen) help.Toggle();
         var weather = FindFirstObjectByType<WeatherSystem>();
@@ -182,15 +188,13 @@ public partial class DemoDirector : MonoBehaviour
     /// <summary>Chapter card over the scene for a few seconds.</summary>
     protected IEnumerator Card(string number, string title, string line, float seconds = 3.2f, float veil = 0.82f)
     {
-        Cue("card\t" + title);
-        overlay.Card(number, title, line, veil);
+        Cue($"card\t{number}|{title}|{line}");
         yield return Wait(seconds);
-        overlay.HideCard();
-        yield return Wait(0.4f);
+        Cue("endcard");
     }
 
-    protected void Label(string title, string line = "") { overlay.Label(title, line); Cue("label\t" + title); }
-    protected void NoLabel() => overlay.HideLabel();
+    protected void Label(string title, string line = "") => Cue($"label\t{title}|{line}");
+    protected void NoLabel() => Cue("nolabel");
 
     protected void View(CameraFollow.View v) { film.Release(v); }
 
@@ -205,6 +209,12 @@ public partial class DemoDirector : MonoBehaviour
         body.position = pos;
         body.rotation = rot;
         body.transform.SetPositionAndRotation(pos, rot);
+        SnapCamera();
+    }
+
+    protected void SnapCamera()
+    {
+        if (cam != null && cam.enabled) cam.Select(cam.Current);
     }
 
     /// <summary>Puts the car at a spot already moving at <paramref name="kmh"/> (a flying start between two shots).</summary>

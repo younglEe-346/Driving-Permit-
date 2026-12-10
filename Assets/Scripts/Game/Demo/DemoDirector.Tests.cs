@@ -166,7 +166,9 @@ public partial class DemoDirector
         nose = NoseAhead();
         Launch(new Vector3(2f, 0.6f, lineZ - nose - 11.1f * 4.2f), 0f, 40f);
         pilot.Hold(40f);
-        Still(new Vector3(9.5f, 2.6f, lineZ + 7f), new Vector3(2f, 1.2f, lineZ - 14f), 44f);
+        // follows the car up to the line, with the light's face in view
+        film.Glide(new Vector3(-2.5f, 5f, lineZ - 42f), new Vector3(2f, 2f, lineZ + 2f),
+                   new Vector3(-1.5f, 4.2f, lineZ - 16f), new Vector3(2.5f, 2f, lineZ + 6f), 5f, 48f);
         Label("Testing point 3 · Traffic lights", "Amber comes on as the car reaches the line  →  allowed");
         f0 = runner.Faults.Count;
         yield return Say("tp3a");
@@ -181,7 +183,8 @@ public partial class DemoDirector
         SetLightPhase(light, LightColor.Red, 0.3f);
         Launch(new Vector3(2f, 0.6f, lineZ - nose - 8.3f * 2.6f), 0f, 30f);
         pilot.Hold(30f);
-        Still(new Vector3(9.5f, 2.6f, lineZ + 7f), new Vector3(2f, 1.2f, lineZ - 10f), 44f);
+        film.Glide(new Vector3(-2.5f, 5f, lineZ - 36f), new Vector3(2f, 2f, lineZ + 2f),
+                   new Vector3(-1.5f, 4.2f, lineZ - 16f), new Vector3(2.5f, 2f, lineZ + 6f), 4.5f, 48f);
         Label("Testing point 3 · Traffic lights", "Driving in on red  →  serious fault");
         f0 = runner.Faults.Count;
         yield return Say("tp3b");
@@ -270,6 +273,7 @@ public partial class DemoDirector
         {
             int f0 = runner.Faults.Count;
             teleporter.PlaceParkingPose(i);
+            Cue($"segment\tpose{i}");
             pilot.Stop();
             CarInput.ScriptHandbrake = true;
             Label("Testing point 5 · Parking test", poses[i]);
@@ -296,7 +300,7 @@ public partial class DemoDirector
         pilot.Hold(48f);
         yield return Wait(1.2f);
         ResetTrip();
-        Label("Testing point 6 · Honest physics", "Trip meter (top right): distance ÷ time = the speed shown");
+        Label("Testing point 6 · Honest physics", "Trip meter (bottom left): distance ÷ time = the speed shown");
         yield return Say("tp6a");
         yield return Wait(6.5f);
         Cue("TP6 trip " + TripText() + $" speed {car.SpeedKmh:0.0}");
@@ -306,8 +310,10 @@ public partial class DemoDirector
 
         Launch(new Vector3(20f, 0.6f, -190f), 0f, 20f);
         pilot.Circle(20f, 1f);
-        film.Glide(new Vector3(4f, 13f, -168f), new Vector3(26f, 0f, -188f), new Vector3(10f, 11f, -166f), new Vector3(26f, 0f, -188f), 9f, 48f);
+        overlay.Hud(false);
+        film.Glide(new Vector3(13f, 8.5f, -177f), new Vector3(25f, 0f, -190f), new Vector3(19f, 7f, -175f), new Vector3(25f, 0f, -190f), 14f, 44f);
         yield return Say("tp6b");
+        Label("Testing point 6 · Full lock at 20 km/h", "The car turns on its wheels, without sliding");
         float worst = 0f;
         float end = Now + 9f;
         while (Now < end)
@@ -317,10 +323,11 @@ public partial class DemoDirector
             Vector3 rear = car.transform.TransformPoint(new Vector3(0f, 0f, -1.3f));
             float side = Mathf.Abs(Vector3.Dot(body.GetPointVelocity(rear), car.transform.right));
             if (Now > end - 6f) worst = Mathf.Max(worst, side);
-            overlay.Label("Testing point 6 · Full lock at 20 km/h", $"Sideways slide at the rear wheels: {side:0.00} m/s  ·  worst {worst:0.00} m/s");
             yield return null;
         }
         Cue($"TP6 full lock worst side slip {worst:0.00} m/s");
+        Label("Testing point 6 · Full lock at 20 km/h", $"Worst sideways slide at the rear wheels: {worst:0.00} m/s");
+        yield return Wait(3f);
         pilot.Stop();
         yield return Quiet();
         NoLabel();
