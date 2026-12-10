@@ -64,6 +64,6 @@ menu_4|Records keep your exam results, your mission stars, and your badges.
 mis_1|Missions are short jobs against the clock. Here, a hill start: stop at the line on the slope, then pull away without rolling back.
 mis_2|Done in time, and without faults: three stars.
 
-hood_1|Under the hood, every rule is plain C sharp, outside Unity. More than two hundred and sixty automated tests check the rules, the physics, and the real town.
+hood_1|Under the hood, every rule is plain C sharp, outside Unity. More than two hundred and twenty automated tests check the rules, the physics, and the real town.
 hood_2|Three graphics tiers keep it smooth, even on a modest laptop.
 outro_1|Driving Permit. Learn the rules, pass the exam, then explore the island. Thanks for watching.

@@ -1,7 +1,7 @@
 """Demo video narration: Tools/demo/narration.txt -> one wav per line (Microsoft neural voice via
 edge-tts, then ffmpeg) and durations.txt (key<TAB>seconds) that DemoDirector reads to time the scenes.
 
-  python Tools/demo/narration.py --out C:/Users/soula/DrivingPermit-Demo/narration [--voice en-US-AvaNeural]
+  python Tools/demo/narration.py --out ../DrivingPermit-Demo/narration [--voice en-US-AvaNeural]
 Only lines whose text changed are made again (a small cache file keeps the texts).
 """
 import argparse, asyncio, json, os, subprocess, sys, wave

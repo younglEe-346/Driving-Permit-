@@ -48,3 +48,6 @@ desktop.ini
 
 # Blender backup files
 *.blend1
+
+# Python caches
+__pycache__/
