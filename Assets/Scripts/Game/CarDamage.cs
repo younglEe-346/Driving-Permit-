@@ -14,7 +14,6 @@ public class CarDamage : MonoBehaviour
     [SerializeField] Material smokeMaterial;
     [Tooltip("Filling up at the petrol station also repairs the car (free drive).")]
     [SerializeField] FuelSystem fuel;
-    [SerializeField] float fullDamageKmh = 90f;
     [SerializeField] float minImpactKmh = 6f;
     [SerializeField, Range(0f, 1f)] float maxPowerLoss = 0.5f;
     [SerializeField] float dentRadius = 0.9f;
