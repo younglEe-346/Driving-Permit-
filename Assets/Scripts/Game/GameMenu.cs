@@ -268,6 +268,11 @@ public class GameMenu : MonoBehaviour
     {
         if (!IsOpen) SetOpen(true);
         Canvas.ForceUpdateCanvases();
+        // a long page (records) must still fit the screen: shrink the card, title and Back button included
+        var card = (RectTransform)list.parent;
+        LayoutRebuilder.ForceRebuildLayoutImmediate(card);
+        float room = ((RectTransform)root.transform).rect.height - 48f;
+        card.localScale = Vector3.one * Mathf.Min(1f, room / Mathf.Max(1f, card.rect.height));
         if (rows.Count > 0 && EventSystem.current != null) EventSystem.current.SetSelectedGameObject(rows[0].Button.gameObject);
     }
 
