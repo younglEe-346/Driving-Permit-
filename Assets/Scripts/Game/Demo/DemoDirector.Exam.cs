@@ -23,7 +23,7 @@ public partial class DemoDirector
     {
         overlay.Hud(false);
         Vector3 town = new Vector3(0f, 0f, -20f);
-        film.Glide(new Vector3(-470f, 230f, -470f), town, new Vector3(-300f, 150f, -330f), town, 10f, 45f);
+        film.Glide(new Vector3(-236f, 443f, -597f), new Vector3(-55f, 0f, -100f), new Vector3(-21f, 353f, -521f), new Vector3(-6f, 0f, -100f), 10f, 45f);
         yield return Wait(1f);
         yield return Say("intro_1");
         yield return Card("ENSAM  ·  Master's Project 14", "Driving Permit", "A driving-exam simulator built in Unity 6", 5f, 0.35f);

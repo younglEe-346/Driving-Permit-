@@ -409,7 +409,7 @@ public partial class DemoDirector
     IEnumerator Island()
     {
         overlay.Hud(false);
-        film.Orbit(new Vector3(25f, 0f, 40f), null, 470f, 250f, 6f, 210f, 45f);
+        film.Orbit(new Vector3(0f, 0f, -100f), null, 430f, 360f, 2.5f, 168f, 45f);
         yield return Wait(0.3f);
         yield return Card("Chapter 9", "The island", "Ring highway · bridges · tunnel · service station", 3.2f, 0.55f);
         Label("Ring highway", "Round the island at 90 km/h");
@@ -535,7 +535,7 @@ public partial class DemoDirector
         yield return Quiet();
 
         SkipTo(17.5f);
-        film.Orbit(new Vector3(25f, 0f, 40f), null, 430f, 200f, 5f, 40f, 45f);
+        film.Orbit(new Vector3(0f, 0f, -100f), null, 430f, 360f, 2.5f, 170f, 45f);
         StartCoroutine(TimeLapse(0.35f, 16f));
         yield return Wait(1f);
         yield return Say("outro_1");

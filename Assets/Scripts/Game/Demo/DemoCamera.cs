@@ -69,8 +69,8 @@ public class DemoCamera : MonoBehaviour
     public void Release(CameraFollow.View view = CameraFollow.View.Chase)
     {
         shot = Shot.None;
-        RenderSettings.fog = true;
         if (cam == null) Bind();
+        if (cam != null) FromTheAir(false);
         if (follow != null) { follow.enabled = true; follow.Select(view); }
     }
 
@@ -118,7 +118,29 @@ public class DemoCamera : MonoBehaviour
         smoothRot = rot;
         first = false;
         cam.transform.SetPositionAndRotation(pos, rot);
-        // the town fog is made for street level: from the air it would grey out the whole island
-        RenderSettings.fog = pos.y < 30f;
+        FromTheAir(pos.y >= 30f);
+    }
+
+    float streetFarClip;   // the game's own draw distance, kept while the camera is up high
+
+    // Fog and draw distance are made for street level. From the air the fog greys out the island, the
+    // short draw distance slices its far side off and the sky below it is fog grey: clear all three.
+    void FromTheAir(bool air)
+    {
+        RenderSettings.fog = !air;
+        if (air)
+        {
+            if (streetFarClip <= 0f) streetFarClip = cam.farClipPlane;
+            cam.farClipPlane = 2500f;
+            Material sky = RenderSettings.skybox;
+            // DayNightCycle puts its own colour back every frame, so this lasts only as long as the shot
+            if (sky != null && sky.HasProperty("_GroundColor"))
+                sky.SetColor("_GroundColor", new Color(0.52f, 0.70f, 0.93f) * Mathf.Clamp01(RenderSettings.fogColor.grayscale / 0.65f));
+        }
+        else if (streetFarClip > 0f)
+        {
+            cam.farClipPlane = streetFarClip;
+            streetFarClip = 0f;
+        }
     }
 }
