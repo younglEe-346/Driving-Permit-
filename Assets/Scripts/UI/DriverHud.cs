@@ -81,7 +81,7 @@ public class DriverHud : MonoBehaviour
     /// <summary>Show a tip for a few seconds (replaces the one shown).</summary>
     public static void Hint(string text, float seconds = 5f)
     {
-        if (Instance == null || Instance.hint == null) return;
+        if (DemoMode.On || Instance == null || Instance.hint == null) return;
         Instance.hint.text = text;
         Instance.hintUntil = Time.unscaledTime + seconds;
         Instance.hintBack.gameObject.SetActive(true);
@@ -90,7 +90,7 @@ public class DriverHud : MonoBehaviour
     /// <summary>A tip that stays until cleared with null (the start check list).</summary>
     public static void Sticky(string text)
     {
-        if (Instance == null) return;
+        if (Instance == null || DemoMode.On) return;
         Instance.sticky = text;
     }
 
@@ -124,7 +124,8 @@ public class DriverHud : MonoBehaviour
         {
             string g = Manual ? $"GEAR <b>{Gear}</b>" : "AUTO";
             string s = "";
-            s += (BeltOn ? "<color=#5be57a>BELT ON</color>" : "<color=#ff5555>BELT OFF (B)</color>") + "   " + g;
+            s += DemoMode.On && DemoMode.Chapter != "exam" ? g
+               : (BeltOn ? "<color=#5be57a>BELT ON</color>" : "<color=#ff5555>BELT OFF (B)</color>") + "   " + g;
             if (EngineOff) s += "\n<color=#ff5555>" + GameSession.T("ENGINE STALLED: press the clutch", "CALÉ : appuyez sur l'embrayage") + "</color>";
             if (Hazards) s += "\n<color=#ffa020>" + GameSession.T("HAZARDS ON", "WARNINGS") + "</color>";
             if (WipersOn) s += "\n" + GameSession.T("WIPERS", "ESSUIE-GLACES");

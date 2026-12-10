@@ -26,6 +26,7 @@ public class FaultToast : MonoBehaviour
 
     void Show(Fault f)
     {
+        if (DemoMode.On) return;   // the demo video draws its own verdicts
         bool serious = f.Severity == Severity.Serious;
         label.color = serious ? seriousColor : minorColor;
         label.text = $"{(serious ? "SERIOUS" : "MINOR")} FAULT - {f.Rule}\n<size=70%>{f.Description}</size>";

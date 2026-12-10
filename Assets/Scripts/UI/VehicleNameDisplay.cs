@@ -52,6 +52,7 @@ public class VehicleNameDisplay : MonoBehaviour
 
     void Show(string text, Color color)
     {
+        if (DemoMode.On) return;   // no key tips on film
         label.text = text;
         label.color = color;
         left = showSeconds;

@@ -64,7 +64,8 @@ public class DebugHud : MonoBehaviour
         float avgKmh = tripSeconds > 0.01f ? tripMetres / tripSeconds * 3.6f : 0f;
         string target = Application.targetFrameRate > 0 ? Application.targetFrameRate.ToString() : "free";
 
-        label.text = $"FPS {fps:0} (target {target})   ODO {car.OdometerMetres:0} m\n" +
+        // the demo video is recorded slower than real time, so its frame counter would mislead
+        label.text = (DemoMode.On ? "" : $"FPS {fps:0} (target {target})   ") + $"ODO {car.OdometerMetres:0} m\n" +
                      $"TRIP [F4] {tripMetres:0.0} m / {tripSeconds:0.0} s = {avgKmh:0.0} km/h";
         if (dayNight != null)
         {
