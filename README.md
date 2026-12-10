@@ -174,14 +174,22 @@ Run in `Window > General > Test Runner`:
 
 ## Known limitations
 
-- The motorcycle cannot fall over, and the parking test is sized for the car (the truck does not fit).
-- AI cars cross a junction one at a time and wait behind a parked player.
-- Civilians cross at zebras only, and in a crowd two can briefly overlap.
-- Driving straight through a junction with the indicator on can give "indicator left on".
-- Only your car moves in the fault replay.
-- The French voice is not recorded: French shows the text.
-- Wheel pedals have not been tested on real hardware.
-- In the Editor, turn off VSync in the Game view, or F1 / F2 cannot change the frame rate.
+What I noticed while playing my own game, and what is still not as good as I would like:
+
+- **Motorcycle.** The physics took the most work. It leans and turns much better now, but it still cannot fall over.
+- **Pedestrians.** At first they felt dumb: I got a serious fault even when the person had already walked away.
+  That is fixed, but they are still simple. They cross only at zebras, and in a crowd two can overlap.
+- **Police.** At first they drove right past me without stopping me. They are smarter now, but they follow the
+  roads only, so leaving the road can lose them.
+- **Sirens.** The police and ambulance sirens were really annoying. They are softer now and off in free drive
+  unless you turn them on, but the sound is still basic.
+- **Car damage.** At first it felt imaginary. Dents and power loss now follow how hard the hit is, but it is
+  not a real crash simulation.
+- **Graphics.** I wanted the game to run on any computer, so the town stays low-poly: building windows are
+  painted textures, not real geometry.
+- **Map.** I filled the empty areas and closed the tunnel that led into the void. The ring highway and the
+  tunnel are only for driving around: no exam rule uses them.
+- **Radio.** The in-game music is simple, made by code. I did not like it enough to put it in the demo video.
 
 ## Credits
 

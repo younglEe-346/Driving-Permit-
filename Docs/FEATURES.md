@@ -57,7 +57,7 @@ Credits: Barlow font, copyright 2017 The Barlow Project Authors (github.com/jpt/
 | Fuel | Car 45 L, truck 120 L, motorcycle 14 L; the gauge drops with engine load; an empty tank cuts the engine. The petrol station is west of the centre (x -66, z -21): stop under the canopy to fill up (`Game/FuelSystem`) |
 | Rain | F11 or the menu: rain particles, rain sound, wet shiny road, grey sky, 28 % less tyre grip (`Game/WeatherSystem`) |
 | Radio | Two stations, "City FM" and "Chill Wave", made in code (`Tools/radio.py`); quieter while the examiner talks (`Game/RadioPlayer`) |
-| Examiner voice | Spoken instructions and fault calls in English and French, made with a natural neural voice (`Tools/voice_neural.py`, `Assets/Audio/Voice`, `Game/ExaminerVoice`). In French the voice stays silent (no French voice was installed) and the text is shown |
+| Examiner voice | Spoken instructions and fault calls in English and French, made with a natural neural voice (`Tools/voice_neural.py`, `Assets/Audio/Voice`, `Game/ExaminerVoice`). French lines have their own clips (`voice_fr_*`); a missing one falls back to English |
 | City bus | A 10.5 m blue bus joins the traffic: slower, and it pulls up for about 7 s every 180 m or so (never in or near a junction), like a bus stop (`AICar` bus mode, `Editor/TrafficBuilder.Special`) |
 | Ambulance | About every 3 minutes (first after 70 s) an ambulance with flashing blue lights and a two-tone siren comes up behind you. Slow down: it moves out and goes round you. Keep driving in its way and it is a Minor fault (`Traffic/AmbulanceDispatcher`, `Traffic/EmergencyVehicle`, `Rules/EmergencyRule`). In the exam; in free drive only with the setting "Police and ambulance in free drive" (off by default). Not in missions |
 
@@ -99,3 +99,15 @@ screenshot at each step, writes the frame rates to `autoplay.txt` and quits (`Ga
 | Solid ambulance | The ambulance is a real obstacle: hit it and it is your fault |
 | Town life | Skid marks, honking traffic, pedestrians that jump at a horn or a very fast car and open umbrellas in the rain, a park with pond and trees, birds, bus shelters with waiting queues (`Civilians/BusStop`) |
 | Damage you can see | Crashes darken the body and can break a headlamp; an AI car that is hit stops with its hazards on for a few seconds (`Game/CarDamage`, `Car/Headlights`) |
+
+## Technical edge cases
+
+- Speed is |velocity| x 3.6; "stopped" means under 0.5 km/h, because a physics car never reads exactly 0.
+- Driving straight through a junction with the indicator on can give "indicator left on".
+- The roundabout checks the indicator on exit only.
+- AI cars cross a junction one at a time and wait behind a parked player (only the ambulance goes round).
+- The fault replay moves only your car.
+- The exam parking bay is sized for the car: the truck does not fit.
+- Wheel pedals have not been tested on real hardware.
+- In the Editor, turn off VSync in the Game view, or F1 / F2 cannot change the frame rate.
+- After moving roads by hand, run Rebuild Town again, or civilians walk on the old NavMesh.
