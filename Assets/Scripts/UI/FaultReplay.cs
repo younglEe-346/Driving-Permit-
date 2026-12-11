@@ -139,7 +139,9 @@ public class FaultReplay : MonoBehaviour
         if (map == null || !map.isActiveAndEnabled || !map.Image.gameObject.activeInHierarchy) { Stop(); return; }
         float start = Mathf.Max(poses[0].t, playing.Time - before);
         float end = Mathf.Min(poses[poses.Count - 1].t, playing.Time + after);
-        clock += Time.unscaledDeltaTime;
+        // real time (the report pauses the game); while a video is captured, one frame is one frame of film
+        float dt = Time.captureDeltaTime > 0f ? Time.captureDeltaTime : Time.unscaledDeltaTime;
+        clock += dt;
         if (clock > end + 0.8f) { clock = start; camSmooth = 0f; }               // loop, with a short hold at the end
         Pose p = Sample(Mathf.Min(clock, end));
         ghost.gameObject.SetActive(true);
@@ -150,7 +152,7 @@ public class FaultReplay : MonoBehaviour
         if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
         fwd.Normalize();
         Vector3 want = p.p - fwd * 8f + Vector3.up * 4.2f;
-        camPos = camSmooth <= 0f ? want : Vector3.Lerp(camPos, want, 1f - Mathf.Exp(-4f * Time.unscaledDeltaTime));
+        camPos = camSmooth <= 0f ? want : Vector3.Lerp(camPos, want, 1f - Mathf.Exp(-4f * dt));
         camSmooth = 1f;
         cam.transform.position = camPos;
         cam.transform.LookAt(p.p + fwd * 3f + Vector3.up * 0.6f);
@@ -249,7 +251,8 @@ public class FaultReplay : MonoBehaviour
         ghost.gameObject.SetActive(false);
     }
 
-    /// <summary>The current vehicle's body meshes, even when hidden for the driver's view; not the cockpit.</summary>
+    /// <summary>What the current vehicle shows from outside, also when hidden for the driver's view. Not the
+    /// cockpit, not lamps that are off, not the old box body and wheels the builder only switched off.</summary>
     IEnumerable<MeshRenderer> Parts(Transform root)
     {
         VehicleSwitcher.Kit kit = switcher != null ? switcher.Current : null;
@@ -258,18 +261,25 @@ public class FaultReplay : MonoBehaviour
             foreach (MeshRenderer mr in root.GetComponentsInChildren<MeshRenderer>(false)) if (mr.enabled) yield return mr;
             yield break;
         }
-        var cockpit = new HashSet<Transform>();
-        if (kit.cockpit != null) foreach (GameObject c in kit.cockpit) if (c != null) cockpit.Add(c.transform);
+        var cockpit = new HashSet<GameObject>(kit.cockpit ?? new GameObject[0]);
+        var viewHidden = new HashSet<GameObject>(kit.hideInDriverView ?? new GameObject[0]);
         foreach (GameObject o in kit.objects)
         {
             if (o == null) continue;
             foreach (MeshRenderer mr in o.GetComponentsInChildren<MeshRenderer>(true))
-            {
-                bool inCockpit = false;
-                for (Transform t = mr.transform; t != null && !inCockpit; t = t.parent) inCockpit = cockpit.Contains(t);
-                if (!inCockpit) yield return mr;
-            }
+                if (mr.enabled && Shows(mr.transform, root, cockpit, viewHidden)) yield return mr;
         }
+    }
+
+    /// <summary>False inside the cockpit, or under an object that is switched off for another reason than the view.</summary>
+    static bool Shows(Transform part, Transform root, HashSet<GameObject> cockpit, HashSet<GameObject> viewHidden)
+    {
+        for (Transform t = part; t != null && t != root; t = t.parent)
+        {
+            if (cockpit.Contains(t.gameObject)) return false;
+            if (!t.gameObject.activeSelf && !viewHidden.Contains(t.gameObject)) return false;
+        }
+        return true;
     }
 
     static Vector3 Divide(Vector3 a, Vector3 b) => new Vector3(a.x / Mathf.Max(1e-4f, b.x), a.y / Mathf.Max(1e-4f, b.y), a.z / Mathf.Max(1e-4f, b.z));

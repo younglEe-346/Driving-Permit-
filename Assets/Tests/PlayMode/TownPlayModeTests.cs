@@ -2896,6 +2896,10 @@ namespace DrivingPermit.Tests
             Assert.IsTrue(hits.Count > 0 && hits[0].gameObject.transform.IsChildOf(dot), $"the mouse hits the dot (top hit: {(hits.Count > 0 ? hits[0].gameObject.name : "none")})");
             map.ClickMarker(0);
             Assert.IsTrue(replay.Playing, "click: the replay plays");
+            // the ghost is the car you see, not the switched-off box body and wheels inside it
+            Transform ghost = GameObject.Find("Replay ghost").transform;
+            int visible = car.GetComponentsInChildren<MeshRenderer>(false).Count(r => r.enabled);
+            Assert.AreEqual(visible, ghost.childCount, "the ghost copies exactly the parts that are visible");
             float t0 = Time.realtimeSinceStartup;
             while (Time.realtimeSinceStartup - t0 < 5.1f) yield return null;      // to the fault moment (5 s before it)
             Debug.Log($"[Test] replay: ghost {Vector3.Distance(replay.GhostPosition, at):0.0} m from the fault");

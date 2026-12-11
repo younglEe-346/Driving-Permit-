@@ -34,6 +34,38 @@ def scenes(take, a, b, **kw):
     return [Shot(take, edges[i], edges[i + 1] + (E.DISSOLVE if i < len(edges) - 2 else 0), **kw) for i in range(len(edges) - 1)]
 
 
+# the big words (like the trailer's) on the moments worth shouting: take -> [(cue, words)]
+GREEN, RED = (120, 235, 150), (255, 96, 96)
+SHOUTS = {
+    "exam": [("say:exam_1", "BELT. INDICATOR. LOOK.", {"size": 108}), ("say:exam_round", "THE ROUNDABOUT", {}),
+             ("say:exam_stop", "FULL STOP", {}), ("say:exam_park", "REVERSE PARKING", {}),
+             (("say:exam_pass", 2.0), "YOU GOT YOUR PERMIT", {"y": 760, "size": 100, "color": GREEN})],
+    "vehicles": [("label:Car", "CAR", {"size": 180}), ("label:Truck", "TRUCK", {"size": 180}),
+                 ("label:Motorcycle", "MOTORCYCLE", {"size": 180})],
+    "town": [("label:AI traffic", "LIVING TRAFFIC", {}), ("label:Day and night", "DAY AND NIGHT", {})],
+    "weather": [("label:Rain", "RAIN", {"size": 180}), ("label:Night", "NIGHT", {"size": 180})],
+    "events": [("label:Ambulance", "AMBULANCE", {}), ("say:ev_2", "A CHILD!", {"color": RED}),
+               ("label:Flat tyre", "FLAT TYRE", {}), ("label:Crash damage", "CRASH", {"color": RED})],
+    "police": [("label:Speed camera", "TOO FAST?", {}), ("label:Busted", "BUSTED", {"color": RED, "size": 180})],
+}
+
+
+def shout(shots):
+    """Gives each shout to the first shot that shows its moment."""
+    for take, items in SHOUTS.items():
+        for ref, text, style in items:
+            for shot in shots:
+                if isinstance(shot, Shot) and shot.take == take:
+                    a, b = shot.span()
+                    if a - 0.2 <= at(take, ref) < b - 1.5:
+                        shot.big.append((ref, text, "", style))
+                        break
+            else:
+                if any(isinstance(x, Shot) and x.take == take for x in shots):
+                    print(f"  note: no shot shows '{text}' ({take} {ref})")
+    return shots
+
+
 # ------------------------------------------------------------------ chapters
 
 def cold_open():
@@ -82,8 +114,7 @@ def exam():
     out = [s for s in out if at(x, s.b) - at(x, s.a) > 2.0]
     out += [Shot(x, ("say:exam_park", -0.5), ("say:exam_park", 11.0), label_y=320),
             Shot(x, ("cue:handbrake", -9.0), "say:exam_pass"),
-            Shot(x, "say:exam_pass", ("say:exam_pass", 9.0),
-                 stamps=[(("say:exam_pass", 2.0), "EXAM PASSED", "good", 440, 760)])]
+            Shot(x, "say:exam_pass", ("say:exam_pass", 9.0))]
     return out
 
 
@@ -172,6 +203,6 @@ CHAPTERS = [("00_open", cold_open), ("01_island", island), ("02_menu", menu), ("
 
 if __name__ == "__main__":
     wanted = sys.argv[1:]
-    chosen = [(n, f()) for n, f in CHAPTERS if not wanted or n.split("_")[1] in wanted]
+    chosen = [(n, f() if n == "00_open" else shout(f())) for n, f in CHAPTERS if not wanted or n.split("_")[1] in wanted]
     out = os.path.join(E.WORK, "slice.mp4") if wanted else os.path.join(E.D, "DrivingPermit_Demo.mp4")
     E.build_film(chosen, out)

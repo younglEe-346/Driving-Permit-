@@ -118,7 +118,8 @@ public class DemoCamera : MonoBehaviour
         smoothRot = rot;
         first = false;
         cam.transform.SetPositionAndRotation(pos, rot);
-        FromTheAir(pos.y >= 30f);
+        // up high, or out beyond the island's edge looking back at it (the rock underneath is seen from low down)
+        FromTheAir(pos.y >= 30f || new Vector2(pos.x, pos.z - 40f).magnitude > 500f);
     }
 
     float streetFarClip;   // the game's own draw distance, kept while the camera is up high

@@ -16,7 +16,8 @@ Chapters: `intro exam rules checks fps30 fps144 town vehicles weather events pol
 
 - `narration.txt`: every voice line. The game times each scene from the length of its line.
 - `montage/plan.py`: the storyboard (which part of which take, in which order, which stamps).
-- `montage/engine.py`: titles, badges, verdict stamps, dissolves, voice, subtitles, music.
+- `montage/engine.py`: titles, badges, verdict stamps, big words, dissolves, voice, subtitles, music.
+- `montage/speech.py`: finds the examiner's lines in a take, so they are muted while the narrator talks.
 - In the game: `Assets/Scripts/Game/Demo/` plays each chapter by itself; `Assets/Editor/DemoRecording/`
   records it (compiled only when the Unity Recorder package is installed).
 

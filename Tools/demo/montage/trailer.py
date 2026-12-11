@@ -4,6 +4,7 @@ usage: python trailer.py  -> DrivingPermit_Demo_Short.mp4 and DrivingPermit_What
 import os, hashlib
 from PIL import Image, ImageDraw, ImageFilter
 import engine as E
+from engine import words
 import trailer_music
 from share import two_pass
 
@@ -11,24 +12,6 @@ E.WORK = os.path.join(E.WORK, "trailer")          # keeps the long film's work f
 BAR = trailer_music.BAR
 W, H = E.W, E.H
 FLASH = "fade=t=in:st=0:d=0.2:color=white"
-
-
-def words(big, small="", y=800, size=112, color=E.WHITE):
-    """Big centred words with a soft dark glow behind, so they read over any picture."""
-    img = E.canvas()
-    f, fs = E.font(size), E.font(44, "SemiBold")
-    width = max(E.tw(big, f), E.tw(small, fs))
-    glow = E.canvas()
-    ImageDraw.Draw(glow).rounded_rectangle([W // 2 - width // 2 - 60, y - size // 2 - 30,
-                                            W // 2 + width // 2 + 60, y + size // 2 + (104 if small else 44)], 60, fill=(4, 8, 14, 185))
-    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(38)))
-    d = ImageDraw.Draw(img)
-    d.text((W // 2 + 4, y + 6), big, font=f, fill=(0, 0, 0, 190), anchor="mm")
-    d.text((W // 2, y), big, font=f, fill=color, anchor="mm")
-    d.rectangle([W // 2 - 70, y + size // 2 + 14, W // 2 + 70, y + size // 2 + 22], fill=E.ACCENT)
-    if small:
-        d.text((W // 2, y + size // 2 + 62), small, font=fs, fill=E.WHITE, anchor="mm")
-    return E.save(img, f"words{big}{small}{y}{size}{color}")
 
 
 class Clip(E.Shot):

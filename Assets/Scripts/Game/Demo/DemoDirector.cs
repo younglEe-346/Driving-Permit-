@@ -237,6 +237,17 @@ public partial class DemoDirector : MonoBehaviour
     /// <summary>A still camera at <paramref name="pos"/> looking at a point.</summary>
     protected void Still(Vector3 pos, Vector3 at, float fov = 45f) => film.Glide(pos, at, pos, at, 0.1f, fov);
 
+    /// <summary>The whole floating island from outside, town on top and rock underneath: sinks slowly from
+    /// high up to a lower angle while turning past it. Bearings are degrees east of due south.</summary>
+    protected void IslandView(float fromBearing, float toBearing, float seconds)
+    {
+        var aim = new Vector3(0f, -50f, 40f);
+        film.Glide(Beside(fromBearing, 1150f, 330f), aim, Beside(toBearing, 1100f, 170f), aim, seconds, 40f);
+    }
+
+    static Vector3 Beside(float bearing, float distance, float height) =>
+        new Vector3(Mathf.Sin(bearing * Mathf.Deg2Rad) * distance, height, 40f - Mathf.Cos(bearing * Mathf.Deg2Rad) * distance);
+
     /// <summary>Clicks the menu button whose text starts with <paramref name="label"/>.</summary>
     protected bool Click(string label)
     {

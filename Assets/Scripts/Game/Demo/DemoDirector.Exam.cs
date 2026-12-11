@@ -23,11 +23,13 @@ public partial class DemoDirector
     {
         overlay.Hud(false);
         Vector3 town = new Vector3(0f, 0f, -20f);
-        film.Glide(new Vector3(-236f, 443f, -597f), new Vector3(-55f, 0f, -100f), new Vector3(-21f, 353f, -521f), new Vector3(-6f, 0f, -100f), 10f, 45f);
+        SkipTo(17.2f);                                          // late afternoon: the sun is on the side we look at
+        IslandView(62f, 38f, 10.5f);
         yield return Wait(1f);
         yield return Say("intro_1");
         yield return Card("ENSAM  ·  Master's Project 14", "Driving Permit", "A driving-exam simulator built in Unity 6", 5f, 0.35f);
         yield return Wait(4.5f);
+        SkipTo(11f);
         film.Orbit(town, null, 230f, 110f, 7f, 225f, 45f);
         yield return Wait(9f);
         Vector3 c = car.Position;

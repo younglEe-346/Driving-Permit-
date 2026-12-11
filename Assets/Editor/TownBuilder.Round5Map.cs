@@ -26,9 +26,8 @@ public static partial class TownBuilder
     {
         Mat("Rock", new Color(0.5f, 0.44f, 0.38f), 0.08f, new Color(0.5f, 0.42f, 0.35f));
         Mats["Rock"].SetFloat("_Cull", 0f);
-        Mat("RockUnder", new Color(0.4f, 0.34f, 0.29f), 0.0f);     // the underside of the island: unlit, two-sided (always readable, no black holes)
-        Mats["RockUnder"].shader = Shader.Find("Universal Render Pipeline/Unlit");
-        Mats["RockUnder"].SetColor("_BaseColor", new Color(0.4f, 0.34f, 0.29f));
+        // the underside of the island: lit with flat facets (see Prop), two-sided, a little self-light so no face goes black
+        Mat("RockUnder", new Color(0.52f, 0.43f, 0.34f), 0.0f, new Color(0.07f, 0.056f, 0.045f));
         Mats["RockUnder"].SetFloat("_Cull", 0f);
         EditorUtility.SetDirty(Mats["Rock"]); EditorUtility.SetDirty(Mats["RockUnder"]);          // two-sided: no holes seen from below
         Mat("Wood", new Color(0.5f, 0.34f, 0.2f), 0.15f);
@@ -48,10 +47,10 @@ public static partial class TownBuilder
     /// <summary>An FBX prop from Blender, with the town materials given by each part's name prefix (Material__part).</summary>
     static GameObject Prop(string file, Transform parent, Vector3 pos, Quaternion rot, Vector3? scale = null, bool collide = false)
     {
-        if (file == "island_rock" && AssetImporter.GetAtPath($"{PropsFolder}/{file}.fbx") is ModelImporter mi && mi.importNormals != ModelImporterNormals.Calculate)
+        if (file == "island_rock" && AssetImporter.GetAtPath($"{PropsFolder}/{file}.fbx") is ModelImporter mi && (mi.importNormals != ModelImporterNormals.Calculate || mi.normalSmoothingAngle > 0f))
         {
             mi.importNormals = ModelImporterNormals.Calculate;      // the Blender normals of the rock shell are not reliable
-            mi.normalSmoothingAngle = 50f;
+            mi.normalSmoothingAngle = 0f;                           // flat facets: it reads as rock, not as a brown blob
             mi.SaveAndReimport();
         }
         var model = AssetDatabase.LoadAssetAtPath<GameObject>($"{PropsFolder}/{file}.fbx");
