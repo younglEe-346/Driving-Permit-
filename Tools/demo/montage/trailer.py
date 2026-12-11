@@ -149,8 +149,8 @@ def main():
            f"[0:v]fade=t=out:st={total - 0.8:.3f}:d=0.8[v]", "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
            "-c:v", "libx264", "-preset", "fast", "-crf", "15", "-c:a", "pcm_s16le", master])
     short = os.path.join(E.D, "DrivingPermit_Demo_Short.mp4")
-    E.run(["ffmpeg", "-y", "-i", master, "-vf", "fps=30", "-c:v", "libx264", "-preset", "slow", "-crf", "24", "-pix_fmt", "yuv420p",
-           "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", short])
+    E.run(["ffmpeg", "-y", "-i", master, "-vf", "fps=30", "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p",
+           "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", short])
     print(f"done {short}  {total:.1f} s  {os.path.getsize(short) / 1e6:.1f} MB", flush=True)
     two_pass(master, os.path.join(E.D, "DrivingPermit_WhatsApp.mp4"), 15.4, total, "scale=1280:720:flags=lanczos,fps=30", 96)
 

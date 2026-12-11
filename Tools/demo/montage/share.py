@@ -1,5 +1,5 @@
 """The two copies to hand over:
-  DrivingPermit_Demo_Detailed.mp4  the whole film, 1080p 30 fps, about 95 MB     (python share.py)
+  DrivingPermit_Demo_Detailed.mp4  the whole film, 1080p 30 fps, about 220 MB    (python share.py)
   DrivingPermit_Demo_Short.mp4     the trailer, with a WhatsApp copy under 16 MB (python trailer.py)
 usage: python share.py"""
 import os, subprocess
@@ -24,10 +24,10 @@ def two_pass(src, out, megabytes, seconds, vf, audio_k):
 
 
 def classroom():
-    """Balanced for an upload: 30 frames per second and a fixed quality level, so every frame stays sharp."""
+    """For Classroom: 30 frames per second, a high fixed quality level and the master's own sound."""
     out = os.path.join(E.D, "DrivingPermit_Demo_Detailed.mp4")
     run(["ffmpeg", "-y", "-i", MASTER, "-vf", "fps=30", "-c:v", "libx264", "-preset", "slow", "-tune", "animation",
-         "-crf", "28", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out])
+         "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out])
     print(f"done {out}  {os.path.getsize(out) / 1e6:.1f} MB", flush=True)
 
 
