@@ -51,3 +51,6 @@ desktop.ini
 
 # Python caches
 __pycache__/
+
+# files to upload to Classroom (made from the project)
+HandIn/

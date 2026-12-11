@@ -108,8 +108,10 @@ def testing_points():
         shots.append(Shot(c, "say:" + key, ("say:" + key, (8.9, 4.4, 4.9)[i]), stamps=[(("say:" + key, 0.9), text, kind)]))
     shots.append(Split([(c, ("say:tp5", 1.5), "A · PASS", "good"), (c, ("say:tp5b", 1.5), "B · FAIL", "serious"),
                         (c, ("say:tp5c", 1.5), "C · FAIL", "serious")], 4.0, "Testing point 5 · Parking test", ""))
-    shots += [Shot(c, "say:tp6a", ("say:tp6a", 4.0)),
-              Shot(c, ("say:tp6a", 4.0), "say:tp6b", zoom=(1.0, 2.3, 0.12, 0.96), label_y=34),
+    # the meter close-up and the full view both end before the braking starts (the average drops then)
+    shots += [Shot(c, "say:tp6a", ("say:tp6a", 2.4)),
+              Shot(c, ("say:tp6a", 2.4), ("say:tp6a", 5.0), zoom=(1.0, 2.3, 0.12, 0.96), label_y=34),
+              Shot(c, ("say:tp6a", 5.0), ("say:tp6a", 6.9), label_y=34),
               Shot(c, "say:tp6b", "end", zoom=(1.15, 1.4, 0.46, 0.55)),
               Shot(r, "segment:tp7", "say:tp7b", label_y=760, label_x=480)]
     if has(r, "say:tp7b"):

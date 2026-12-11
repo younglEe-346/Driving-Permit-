@@ -9,7 +9,8 @@ The video is filmed from the real game, then edited by script. Nothing is cut by
 | 3. Copy code to the filming copy | `bash Tools/demo/montage/sync.sh` | `../DrivingPermit-work` matches the project |
 | 4. Film chapters | `bash Tools/demo/montage/film.sh intro exam` | `takes/<chapter>.mp4` and `.timeline.txt` |
 | 5. Edit | `python Tools/demo/montage/plan.py` | `DrivingPermit_Demo.mp4` |
-| 6. Short cut | `python Tools/demo/montage/short.py` | `DrivingPermit_Short.mp4` |
+| 6. Detailed video to hand in | `python Tools/demo/montage/share.py` | `DrivingPermit_Demo_Detailed.mp4` (whole film) |
+| 7. Trailer | `python Tools/demo/montage/trailer.py` | `DrivingPermit_Demo_Short.mp4` (about 90 s, its own music from `trailer_music.py`), `DrivingPermit_WhatsApp.mp4` (under 16 MB) |
 
 Chapters: `intro exam rules checks fps30 fps144 town vehicles weather events police island menu outro`.
 

@@ -28,7 +28,7 @@ tp4c|Indicator left on after the turn: minor fault.
 tp5|Testing point five: the parking test, judged on three placed positions. Pose A, straight and centred: pass.
 tp5b|Pose B, fifteen degrees off: fail.
 tp5c|Pose C, two and a half metres out of the bay: fail.
-tp6a|Testing point six: honest physics. The trip meter divides the distance by the time, and it matches the speedometer.
+tp6a|Testing point six: honest physics. Distance over time matches the speedometer.
 tp6b|At full lock and twenty kilometres an hour, the car turns on its wheels. It does not slide sideways.
 tp7|Testing point seven: the report. Every fault, with its time and its place, numbered on the fault map. One serious fault, or five minor ones, and the exam is failed.
 tp7b|And any fault can be replayed, straight from the map.

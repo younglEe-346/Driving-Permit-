@@ -17,9 +17,9 @@ The learner drives through a small town: speed zones, stop signs, traffic lights
 a roundabout and a reverse-parking test. The examiner records minor and serious faults, then gives a
 report (pass or fail) with a map of where each fault happened.
 
-**Contents:** [Highlights](#highlights) · [Screenshots](#screenshots) · [How to run](#how-to-run) ·
+**Contents:** [Highlights](#highlights) · [Screenshots](#screenshots) · [How to play](#how-to-play) ·
 [Controls](#controls) · [Exam rules](#exam-rules) · [Architecture](#architecture) ·
-[Testing](#testing) · [Limitations](#known-limitations)
+[Testing](#testing) · [Known bugs](#known-bugs-and-limitations)
 
 ## Highlights
 
@@ -46,13 +46,15 @@ report (pass or fail) with a map of where each fault happened.
 
 More views in [`Screenshots/`](Screenshots/).
 
-## How to run
+## How to play
 
 **Requirements:** Unity **6000.3.28f1** (Unity 6.3 LTS) with the Universal Render Pipeline.
 
-1. Clone the repository and open the folder in Unity Hub.
+1. Clone the repository (or unzip the project) and open the folder in Unity Hub.
 2. Open `Assets/Scenes/Town.unity` and press **Play**.
 3. Pick **Exam**, **Free drive**, **Missions**, **Records** or **Settings** in the menu. **Esc** pauses.
+4. In the **Exam**, drive the route while respecting the signs, lights and speed limits, park at the end and
+   read your report. One serious fault or five minor faults fail.
 
 **Windows build:** `Driving Permit > Build Windows game` writes `Builds/Windows/DrivingPermit.exe`.
 Run it with `-autoplay -autoplayOut <folder>` for a self-test tour that saves screenshots and frame rates.
@@ -172,7 +174,7 @@ Run in `Window > General > Test Runner`:
 | The report lists every fault with time and place; the decision follows the thresholds | ✅ | EditMode: 1 serious fails, 4 minor pass, 5 minor fail |
 | Same behaviour at 30 and 144 fps | ✅ | Movement uses `FixedUpdate` or `Time.deltaTime`. Keys F1 / F2 |
 
-## Known limitations
+## Known bugs and limitations
 
 What I noticed while playing my own game, and what is still not as good as I would like:
 
