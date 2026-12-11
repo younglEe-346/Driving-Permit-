@@ -235,11 +235,12 @@ class Shot:
     stamps=[(ref, text, kind)] show from ref (take time) to the end of the shot.
     extra=[(start, end, png)] in shot seconds. says=[(start, key)] narration placed in the shot.
     labels: draw the take's own labels (default). mute: no game sound."""
-    def __init__(self, take, a, b, zoom=None, stamps=(), extra=(), says=(), labels=True, label_y=34, mute=False, volume=1.0, grade=None, label_x=None, big=()):
+    def __init__(self, take, a, b, zoom=None, stamps=(), extra=(), says=(), labels=True, label_y=34, mute=False, volume=1.0, grade=None, label_x=None, big=(), duck=None):
         self.take, self.a, self.b, self.zoom = take, a, b, zoom
         self.stamps, self.extra, self.says = list(stamps), list(extra), list(says)
         self.labels, self.label_y, self.mute, self.volume, self.grade = labels, label_y, mute, volume, grade
         self.label_x = label_x
+        self.duck = duck                              # game sound level under the narrator (default 0.2)
         self.big = list(big)                          # [(ref, words, small line[, {style}])]
 
     def span(self):
@@ -291,7 +292,7 @@ class Shot:
         return out
 
     def big_times(self, ref, a, b):
-        s = max(at(self.take, ref) - a, 0.12)
+        s = max(at(self.take, ref) - a + 0.4, 0.7)
         return s, min(s + 2.2, b - a)
 
     def card(self, number, title, line):
@@ -400,6 +401,7 @@ class Split:
                            [os.path.getmtime(take_file(p[0])) for p in self.panes]])
 
 
+LOUD = []             # (chapter, start, end, level) game sound kept up under the narrator
 HEARD = []            # (chapter, start, end) of the examiner's lines, in chapter time
 CHAPTER_NUMBER = {}   # card title -> "01"...; filled by the film plan
 CARD_TEXT = {}        # card title in a take -> (title, line) shown instead
@@ -431,8 +433,10 @@ def build_chapter(name, shots):
         if isinstance(shot, Shot):
             a, b = shot.span()
             if not shot.mute:
-                HEARD.extend((name, start + max(0.0, s - a), start + min(b, e) - a)
+                HEARD.extend((name, start + max(0.0, s - a), start + min(b, e) - a, s < a - 0.1 or e > b + 0.1)
                              for s, e, *_ in speech.spans(take_file(shot.take)) if e > a + 0.1 and s < b - 0.1)
+                if shot.duck:
+                    LOUD.append((name, start, start + d, shot.duck))
             says += [(start + max(0.0, tc - a), v) for tc, k, v in cues(shot.take) if k == "say" and a - 0.3 <= tc < b and v in DUR]
         says += [(start + s, k) for s, k in shot.says]
     args = ["ffmpeg", "-y"]
@@ -453,19 +457,24 @@ def build_chapter(name, shots):
 
 # ------------------------------------------------------------------ the whole film
 
-def quiet_game(film, out, said, heard, total):
+def quiet_game(film, out, said, heard, loud):
     """The game's sound with the narrator given room: engines drop low while the narrator speaks, and an
-    examiner line that would overlap a narration line is muted from its first word to its last."""
+    examiner line that would overlap a narration line, or that a cut would chop, is muted from its first
+    word to its last. loud=[(start, end, level)]: stretches whose sound is the point (a siren)."""
     rate = 48000
     raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", film, "-vn", "-ac", "2", "-ar", str(rate), "-f", "s16le", "-"])
     sound = np.frombuffer(raw, np.int16).reshape(-1, 2).astype(np.float32)
     gain = np.ones(len(sound), np.float32)
     spoken = [(t - 0.3, t + DUR[k] + 0.3) for t, k in said]
-    muted = [(s - 0.1, e + 0.1) for s, e in heard if any(s < b and e > a for a, b in spoken)]
-    for spans, level in ((spoken, 0.2), (muted, 0.0)):
-        for a, b in spans:
-            i, j = max(0, int(a * rate)), min(len(gain), int(b * rate))
-            gain[i:j] = np.minimum(gain[i:j], level)
+    muted = [(s - 0.1, e + 0.1) for s, e, cut in heard if cut or any(s < b and e > a for a, b in spoken)]
+    def cells(a, b):
+        return slice(max(0, int(a * rate)), min(len(gain), int(b * rate)))
+    for a, b in spoken:
+        gain[cells(a, b)] = 0.2
+    for a, b, level in loud:
+        gain[cells(a, b)] = np.maximum(gain[cells(a, b)], level)
+    for a, b in muted:
+        gain[cells(a, b)] = 0.0
     ramp = int(0.08 * rate)                                # no clicks
     soft = np.convolve(gain, np.ones(ramp, np.float32) / ramp, mode="same")
     sound *= np.where(gain == 0, 0.0, soft)[: len(sound), None].astype(np.float32)
@@ -501,6 +510,7 @@ def build_film(chapters, out, crf=18):
     os.makedirs(WORK, exist_ok=True)
     clips, says, offset, marks = [], [], 0.0, []
     HEARD.clear()
+    LOUD.clear()
     for name, shots in chapters:
         clip, local = build_chapter(name, shots)
         says += [(offset + t, k) for t, k in local]
@@ -546,7 +556,8 @@ def build_film(chapters, out, crf=18):
 
     film_start = dict((m[0], m[1]) for m in marks)
     game = os.path.join(WORK, "game.wav")
-    quiet_game(film, game, placed, [(film_start[n] + s, film_start[n] + e) for n, s, e in HEARD], total)
+    quiet_game(film, game, placed, [(film_start[n] + s, film_start[n] + e, cut) for n, s, e, cut in HEARD],
+               [(film_start[n] + s, film_start[n] + e, level) for n, s, e, level in LOUD])
 
     ass = os.path.join(WORK, "subs.ass")
     with open(ass, "w", encoding="utf-8") as f:
@@ -559,7 +570,7 @@ def build_film(chapters, out, crf=18):
             chars = sum(len(p) for p in parts) or 1
             s = t
             for n, p in enumerate(parts):
-                high = 330 if k == "tp6a" and n else 0                       # above the trip meter
+                high = 330 if k == "tp6a" else 0                             # above the trip meter
                 low = 28 if k.startswith("menu_") or k == "tp7b" or (k == "mis_1" and n == 0) else 0   # clear of buttons and captions
                 e = s + DUR[k] * len(p) / chars
                 f.write(f"Dialogue: 0,{ts(s)},{ts(e)},Default,,0,0,{high or low},,{{\\fad(90,60)}}{p}\n")

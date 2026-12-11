@@ -40,7 +40,7 @@ SHOUTS = {
     "exam": [("say:exam_1", "BELT. INDICATOR. LOOK.", {"size": 108}), ("say:exam_round", "THE ROUNDABOUT", {}),
              ("say:exam_stop", "FULL STOP", {}), ("say:exam_park", "REVERSE PARKING", {}),
              (("say:exam_pass", 2.0), "YOU GOT YOUR PERMIT", {"y": 760, "size": 100, "color": GREEN})],
-    "vehicles": [("label:Car", "CAR", {"size": 180}), ("label:Truck", "TRUCK", {"size": 180}),
+    "vehicles": [("label:Car", "CAR", {"size": 180, "small": "1.2 t hatchback"}), ("label:Truck", "TRUCK", {"size": 180}),
                  ("label:Motorcycle", "MOTORCYCLE", {"size": 180})],
     "town": [("label:AI traffic", "LIVING TRAFFIC", {}), ("label:Day and night", "DAY AND NIGHT", {})],
     "weather": [("label:Rain", "RAIN", {"size": 180}), ("label:Night", "NIGHT", {"size": 180})],
@@ -58,7 +58,7 @@ def shout(shots):
                 if isinstance(shot, Shot) and shot.take == take:
                     a, b = shot.span()
                     if a - 0.2 <= at(take, ref) < b - 1.5:
-                        shot.big.append((ref, text, "", style))
+                        shot.big.append((ref, text, style.get("small", ""), {k: v for k, v in style.items() if k != "small"}))
                         break
             else:
                 if any(isinstance(x, Shot) and x.take == take for x in shots):
@@ -79,8 +79,9 @@ def cold_open():
 
 def island():
     # the bridges come on screen as the voice says "four bridges"
-    return [Shot("island", 0.3, ("segment:highway", -0.7), says=[]),
-            Shot("island", "segment:highway", ("segment:highway", 3.2)),
+    return [Shot("island", 0.3, ("segment:highway", -0.7), says=[], mute=True),
+            # long enough to reach the tunnel, which the voice names first
+            Shot("island", ("segment:highway", 0.5), ("segment:highway", 5.9), says=[(1.6, "isl_2")]),
             Shot("island", "segment:bridges", ("segment:bridges", 5.5))]
 
 
@@ -91,7 +92,8 @@ def menu():
            Shot(m, ("click:Language", 0.1), "click:Records", zoom=(1.2, 1.2, 0.5, 0.47)),
            Shot(m, "click:Records", "click:Missions", zoom=(1.0, 1.1, 0.5, 0.5)),
            Shot(m, "click:Missions", ("click:4.", 0.2), zoom=(1.0, 1.2, 0.5, 0.5)),
-           Shot(m, "cue:at the line", "end")]
+           Shot(m, "cue:at the line", ("cue:at the line", 4.8)),
+           Shot(m, ("cue:at the line", 8.0), "end")]
     return out
 
 
@@ -101,7 +103,7 @@ def exam():
            Shot(x, ("say:exam_2", -1.0), ("say:exam_2", 6.5), zoom=(1.0, 1.45, 0.9, 0.2))]
     if has(x, "say:exam_round"):
         out.append(Shot(x, ("say:exam_round", -2.0), ("say:exam_round", 11.0)))
-    for key, before, after in (("exam_turn", 1.0, 6.0), ("exam_views", 0.3, 14.0), ("exam_zebra", 3.0, 6.0),
+    for key, before, after in (("exam_turn", 1.0, 6.0), ("exam_views", 0.3, 11.0), ("exam_zebra", 3.0, 6.0),
                                ("exam_light", 3.0, 6.0), ("exam_stop", 3.0, 7.0), ("exam_limits", 0.5, 8.0)):
         if has(x, "say:" + key):
             out.append(Shot(x, ("say:" + key, -before), ("say:" + key, after), label_y=300 if key == "exam_views" else 34))
@@ -113,7 +115,7 @@ def exam():
             out[i].a = prev_end
     out = [s for s in out if at(x, s.b) - at(x, s.a) > 2.0]
     out += [Shot(x, ("say:exam_park", -0.5), ("say:exam_park", 11.0), label_y=320),
-            Shot(x, ("cue:handbrake", -9.0), "say:exam_pass"),
+            Shot(x, ("cue:handbrake", -6.0), "say:exam_pass"),
             Shot(x, "say:exam_pass", ("say:exam_pass", 9.0))]
     return out
 
@@ -133,20 +135,20 @@ def testing_points():
     for t, (key, before, after, stamp, text, kind) in zip(turned, cases):
         shots.append(Shot(r, t - before, t + after, stamps=[(t + stamp, text, kind)], says=[(0.1, key)]))
     shots.append(Split([(r, turned[0] - 1.5, "No signal", "minor"), (r, turned[1] - 1.5, "Signal, then off", "good"),
-                        (r, turned[2] - 1.5, "Left on", "minor")], 5.0, "Testing point 4 · Three turns, three verdicts", ""))
+                        (r, turned[2] - 1.5, "Left on", "minor")], 4.4, "Testing point 4 · Three turns, three verdicts", ""))
     # parking: each pose on its own, then side by side
     for i, (key, text, kind) in enumerate((("tp5", "PASS", "good"), ("tp5b", "FAIL · 15° off", "serious"), ("tp5c", "FAIL · out of the bay", "serious"))):
         shots.append(Shot(c, "say:" + key, ("say:" + key, (8.9, 4.4, 4.9)[i]), stamps=[(("say:" + key, 0.9), text, kind)]))
     shots.append(Split([(c, ("say:tp5", 1.5), "A · PASS", "good"), (c, ("say:tp5b", 1.5), "B · FAIL", "serious"),
-                        (c, ("say:tp5c", 1.5), "C · FAIL", "serious")], 4.0, "Testing point 5 · Parking test", ""))
+                        (c, ("say:tp5c", 1.5), "C · FAIL", "serious")], 4.2, "Testing point 5 · Parking test", ""))
     # the meter close-up and the full view both end before the braking starts (the average drops then)
     shots += [Shot(c, "say:tp6a", ("say:tp6a", 2.4)),
               Shot(c, ("say:tp6a", 2.4), ("say:tp6a", 5.0), zoom=(1.0, 2.3, 0.12, 0.96), label_y=34),
               Shot(c, ("say:tp6a", 5.0), ("say:tp6a", 6.9), label_y=34),
-              Shot(c, "say:tp6b", "end", zoom=(1.15, 1.4, 0.46, 0.55)),
+              Shot(c, "say:tp6b", ("say:tp6b", 8.4), zoom=(1.15, 1.4, 0.46, 0.55)),
               Shot(r, "segment:tp7", "say:tp7b", label_y=760, label_x=480)]
     if has(r, "say:tp7b"):
-        shots.append(Shot(r, "say:tp7b", ("say:tp7b", 7.0), label_y=760, label_x=480))
+        shots.append(Shot(r, "say:tp7b", ("say:tp7b", 5.2), label_y=760, label_x=480))
     # frame rate: the same drive side by side
     def after5(take):
         m = next(re.search(r"after 5 s: ([\d.]+) km/h, ([\d.]+) m", k + " " + v) for t, k, v in cues(take) if k.startswith("after 5 s"))
@@ -160,13 +162,16 @@ def testing_points():
 
 
 def town():
-    return scenes("town", 0.3, ("label:Day and night", 8.5))
+    shots = scenes("town", 0.3, ("label:Day and night", 8.5))
+    for s in shots:
+        s.mute = at("town", s.a) > at("town", "label:Day and night") - 0.5      # seen from the air
+    return shots
 
 
 def vehicles():
     v = "vehicles"
-    return [Shot(v, 0.3, ("label:Car", 7.5)),
-            Shot(v, ("label:Truck", -0.2), ("label:Truck", 7.0)),
+    return [Shot(v, 0.3, ("label:Car", 2.5)),
+            Shot(v, ("label:Truck", -0.2), ("label:Truck", 5.0)),
             Shot(v, ("label:Motorcycle", -0.2), ("label:Motorcycle", 5.4)),
             Split([(v, ("label:Car", 0.1), "Car", None, 0.42), (v, ("label:Truck", 0.1), "Truck", None), (v, ("label:Motorcycle", 0.1), "Motorcycle", None)],
                   8.1, "Every vehicle", "Its own engine sound, mass and cameras", says=[(0.0, "veh_3")])]
@@ -176,26 +181,27 @@ def weather():
     w = "weather"
     return [Shot(w, 0.3, "label:Wipers"),
             Shot(w, "label:Wipers", ("label:Wipers", 6.0), label_y=300),
-            Shot(w, "label:Night", "end", grade=NIGHT)]
+            Shot(w, "label:Night", ("label:Night", 8.0), grade=NIGHT)]
 
 
 def events():
     v, p = "events", "police"
     return [Shot(v, 0.3, 4.4),                                                             # chapter title
-            Shot(v, ("label:Ambulance", -0.1), ("cue:ambulance passed", -0.5)),
+            Shot(v, ("label:Ambulance", -0.1), ("cue:ambulance passed", -0.5), volume=2.2, duck=0.7),
             Shot(v, ("say:ev_2", -2.0), ("segment:flat", -0.15)),                            # the ball, the child, the stop
             Shot(v, "label:Flat tyre", ("cue:repaired", -0.2)),
-            Shot(v, ("label:Crash damage", 0.1), "end"),
+            Shot(v, ("label:Crash damage", 0.1), ("label:Crash damage", 8.8)),
             Shot(p, "endcard", "segment:chase"),
-            Shot(p, "segment:chase", ("segment:chase", 9.5)),                              # while it is still moving
-            Shot(p, ("label:Busted", -0.2), "end")]
+            Shot(p, "segment:chase", ("segment:chase", 3.8), volume=4.0, duck=1.0),
+            Shot(p, ("segment:chase", 6.4), ("segment:chase", 9.5), volume=4.0, duck=1.0),   # while it is still moving
+            Shot(p, ("label:Busted", -0.2), ("label:Busted", 7.5), volume=1.6, duck=0.6)]
 
 
 def outro():
     o = "outro"
-    return [Shot(o, 0.3, "label:Graphics: Low", says=[]),
-            Shot(o, "label:Graphics: Low", ("say:outro_1", -1.0)),
-            Shot(o, ("say:outro_1", -1.0), "end", grade=NIGHT)]
+    return [Shot(o, 0.3, "label:Graphics: Low", says=[], mute=True),
+            Shot(o, "label:Graphics: Low", ("say:outro_1", -1.0), mute=True),
+            Shot(o, ("say:outro_1", -1.0), "end", grade=NIGHT, mute=True)]
 
 
 CHAPTERS = [("00_open", cold_open), ("01_island", island), ("02_menu", menu), ("03_exam", exam), ("04_tests", testing_points),
