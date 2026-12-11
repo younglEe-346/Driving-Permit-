@@ -32,6 +32,9 @@ public class DriverHud : MonoBehaviour
 
     void Awake()
     {
+        Guard.Present(this, canvasRoot, nameof(canvasRoot));
+        Guard.Present(this, font, nameof(font));
+        Guard.Present(this, panelSprite, nameof(panelSprite));
         Instance = this;
         if (canvasRoot == null) { enabled = false; return; }
         panel = MakeText("Driver panel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(24f, 210f), new Vector2(330f, 120f), 20f, TextAlignmentOptions.BottomLeft);

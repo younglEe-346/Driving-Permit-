@@ -42,6 +42,14 @@ public class DriverChecks : MonoBehaviour
 
     void Awake()
     {
+        Guard.Present(this, runner, nameof(runner));
+        Guard.Present(this, input, nameof(input));
+        Guard.Present(this, car, nameof(car));
+        Guard.Present(this, sensor, nameof(sensor));
+        Guard.Present(this, headlights, nameof(headlights));
+        Guard.Present(this, signals, nameof(signals));
+        Guard.Present(this, dayNight, nameof(dayNight));
+        Guard.Present(this, cameraFollow, nameof(cameraFollow));
         BeltOn = false;
         start = new StartCheckRule(looks);
         shoulder = new ShoulderCheckRule(looks);

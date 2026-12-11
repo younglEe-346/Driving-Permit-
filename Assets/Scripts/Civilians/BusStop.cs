@@ -14,6 +14,11 @@ public class BusStop : MonoBehaviour
 
     public int Waiting { get; private set; }
 
+    void Awake()
+    {
+        Guard.Present(this, car, nameof(car));
+    }
+
     void Start()
     {
         var spawner = FindFirstObjectByType<CivilianSpawner>();

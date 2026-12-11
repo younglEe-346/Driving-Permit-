@@ -23,6 +23,11 @@ public class EmergencyVehicle : MonoBehaviour
 
     void Awake()
     {
+        Guard.Filled(this, leftLamps, nameof(leftLamps));
+        Guard.Filled(this, rightLamps, nameof(rightLamps));
+        Guard.Present(this, lampOn, nameof(lampOn));
+        Guard.Present(this, lampOff, nameof(lampOff));
+        Guard.Present(this, flash, nameof(flash));
         siren = gameObject.AddComponent<AudioSource>();
         siren.clip = sirenClip != null ? sirenClip : (sirenClip = MakeSiren());
         siren.loop = true;

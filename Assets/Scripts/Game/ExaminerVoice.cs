@@ -31,6 +31,11 @@ public class ExaminerVoice : MonoBehaviour
 
     void Awake()
     {
+        Guard.Present(this, runner, nameof(runner));
+        Guard.Present(this, navigator, nameof(navigator));
+        Guard.Present(this, fuel, nameof(fuel));
+        Guard.Present(this, radio, nameof(radio));
+        Guard.Filled(this, clips, nameof(clips));
         Instance = this;
         source = GetComponent<AudioSource>();
         source.playOnAwake = false;

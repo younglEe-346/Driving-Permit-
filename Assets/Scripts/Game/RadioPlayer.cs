@@ -22,6 +22,9 @@ public class RadioPlayer : MonoBehaviour
 
     void Awake()
     {
+        Guard.Present(this, session, nameof(session));
+        Guard.Filled(this, stations, nameof(stations));
+        Guard.Present(this, nameDisplay, nameof(nameDisplay));
         source = GetComponent<AudioSource>();
         source.playOnAwake = false;
         source.loop = true;

@@ -62,6 +62,15 @@ public class PoliceDispatcher : MonoBehaviour
         }
     }
 
+    void Awake()
+    {
+        Guard.Present(this, network, nameof(network));
+        Guard.Present(this, prefab, nameof(prefab));
+        Guard.Present(this, player, nameof(player));
+        Guard.Present(this, runner, nameof(runner));
+        Guard.Present(this, limits, nameof(limits));
+    }
+
     void OnEnable()
     {
         SpeedCamera.Flashed += OnFlashed;

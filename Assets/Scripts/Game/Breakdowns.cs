@@ -33,6 +33,15 @@ public class Breakdowns : MonoBehaviour
     public bool IsFlat => flat != null;
     public int Repairs { get; private set; }
 
+    void Awake()
+    {
+        Guard.Present(this, runner, nameof(runner));
+        Guard.Present(this, car, nameof(car));
+        Guard.Present(this, body, nameof(body));
+        Guard.Present(this, switcher, nameof(switcher));
+        Guard.Present(this, signals, nameof(signals));
+    }
+
     void Start()
     {
         if (runner == null || car == null || body == null) { enabled = false; return; }

@@ -41,6 +41,14 @@ public class TestGround : MonoBehaviour
     public static event Action<ParkingResult> ParallelJudged;
     public static event Action HillStopped;
 
+    void Awake()
+    {
+        Guard.Present(this, runner, nameof(runner));
+        Guard.Present(this, car, nameof(car));
+        Guard.Present(this, input, nameof(input));
+        Guard.Present(this, collisions, nameof(collisions));
+    }
+
     void Start()
     {
         if (runner == null || car == null) { enabled = false; return; }

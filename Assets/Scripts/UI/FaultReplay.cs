@@ -41,6 +41,15 @@ public class FaultReplay : MonoBehaviour
     public int Samples => poses.Count;
     public Vector3 GhostPosition => ghost != null ? ghost.position : Vector3.zero;
 
+    void Awake()
+    {
+        Guard.Present(this, runner, nameof(runner));
+        Guard.Present(this, car, nameof(car));
+        Guard.Present(this, switcher, nameof(switcher));
+        Guard.Present(this, map, nameof(map));
+        Guard.Present(this, font, nameof(font));
+    }
+
     void OnEnable()
     {
         if (map != null) map.MarkerClicked += OnMarker;

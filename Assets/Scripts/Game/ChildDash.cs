@@ -31,6 +31,14 @@ public class ChildDash : MonoBehaviour
     public int Stops { get; private set; }
     public float SpawnAhead { get; private set; }
 
+    void Awake()
+    {
+        Guard.Present(this, network, nameof(network));
+        Guard.Present(this, player, nameof(player));
+        Guard.Present(this, runner, nameof(runner));
+        Guard.Present(this, childPrefab, nameof(childPrefab));
+    }
+
     void Start()
     {
         var mode = ModeDirector.Instance != null ? ModeDirector.Instance.Mode : GameSession.Mode.Exam;

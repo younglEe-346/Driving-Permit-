@@ -77,6 +77,8 @@ public class Civilian : MonoBehaviour, IZebraWalker
         agent.avoidancePriority = random.Next(30, 70);
     }
 
+    void Start() => weather = FindFirstObjectByType<WeatherSystem>();
+
     void Update()
     {
         thinkLeft -= Time.deltaTime;
@@ -109,7 +111,6 @@ public class Civilian : MonoBehaviour, IZebraWalker
 
     void TownLife()
     {
-        if (weather == null) weather = FindFirstObjectByType<WeatherSystem>();
         bool rain = weather != null && weather.Raining;
         if (rain && umbrella == null) umbrella = MakeUmbrella();
         if (umbrella != null && umbrella.gameObject.activeSelf != rain) umbrella.gameObject.SetActive(rain);

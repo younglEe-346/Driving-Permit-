@@ -14,6 +14,12 @@ public class BirdFlock : MonoBehaviour
 
     public int Count => birds != null ? birds.Length : 0;
 
+    void Awake()
+    {
+        Guard.Present(this, birdModel, nameof(birdModel));
+        Guard.Present(this, material, nameof(material));
+    }
+
     void Start()
     {
         if (birdModel == null) { enabled = false; return; }

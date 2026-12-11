@@ -176,6 +176,14 @@ public class AICar : MonoBehaviour
 
     void Awake()
     {
+        Guard.Filled(this, wheels, nameof(wheels));
+        Guard.Filled(this, brakeLamps, nameof(brakeLamps));
+        Guard.Present(this, lampOff, nameof(lampOff));
+        Guard.Present(this, tailOn, nameof(tailOn));
+        Guard.Present(this, brakeOn, nameof(brakeOn));
+        Guard.Filled(this, headlampLenses, nameof(headlampLenses));
+        Guard.Filled(this, leftIndicators, nameof(leftIndicators));
+        Guard.Filled(this, rightIndicators, nameof(rightIndicators));
         body = GetComponent<Rigidbody>();
         body.isKinematic = true;
         body.useGravity = false;

@@ -15,10 +15,26 @@ public static class Guard
     {
         if (value != null) return true;
 
-        Debug.LogError(
-            $"[{owner.GetType().Name}] on '{owner.gameObject.name}': field '{fieldName}' is not assigned in the Inspector.",
-            owner);
+        Report(owner, fieldName, "is not assigned");
         owner.enabled = false;
         return false;
     }
+
+    /// <summary>
+    /// The same error, but the component keeps running: for references the script already works
+    /// around when they are missing.
+    /// </summary>
+    public static void Present(MonoBehaviour owner, Object value, string fieldName)
+    {
+        if (value == null) Report(owner, fieldName, "is not assigned");
+    }
+
+    /// <summary>Like <see cref="Present"/>, for a list that needs at least one entry.</summary>
+    public static void Filled(MonoBehaviour owner, System.Array values, string fieldName)
+    {
+        if (values == null || values.Length == 0) Report(owner, fieldName, "is empty");
+    }
+
+    static void Report(MonoBehaviour owner, string fieldName, string problem) =>
+        Debug.LogError($"[{owner.GetType().Name}] on '{owner.gameObject.name}': field '{fieldName}' {problem} in the Inspector.", owner);
 }

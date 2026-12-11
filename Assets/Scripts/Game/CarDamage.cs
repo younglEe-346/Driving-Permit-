@@ -30,9 +30,16 @@ public class CarDamage : MonoBehaviour
 
     void Awake()
     {
+        Guard.Present(this, collisions, nameof(collisions));
+        Guard.Present(this, switcher, nameof(switcher));
+        Guard.Present(this, body, nameof(body));
+        Guard.Present(this, smokeMaterial, nameof(smokeMaterial));
+        Guard.Present(this, fuel, nameof(fuel));
         CarInput.DamageScale = 1f;
         if (smokeMaterial != null) MakeSmoke();
     }
+
+    void Start() => headlights = FindFirstObjectByType<Headlights>();
 
     void Update()
     {
@@ -127,7 +134,6 @@ public class CarDamage : MonoBehaviour
                 }
             }
         }
-        if (headlights == null) headlights = FindFirstObjectByType<Headlights>();
         if (headlights != null) headlights.SetBroken(Damage01 > 0.8f ? 2 : Damage01 > 0.5f ? 1 : 0);
     }
 

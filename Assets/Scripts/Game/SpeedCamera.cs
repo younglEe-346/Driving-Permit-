@@ -24,6 +24,10 @@ public class SpeedCamera : MonoBehaviour
 
     void Awake()
     {
+        Guard.Present(this, car, nameof(car));
+        Guard.Present(this, limits, nameof(limits));
+        Guard.Present(this, runner, nameof(runner));
+        Guard.Present(this, flashLight, nameof(flashLight));
         click = gameObject.AddComponent<AudioSource>();
         click.playOnAwake = false;
         click.spatialBlend = 0f;

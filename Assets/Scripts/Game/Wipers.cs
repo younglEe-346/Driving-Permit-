@@ -27,6 +27,12 @@ public class Wipers : MonoBehaviour
 
     void Awake()
     {
+        Guard.Present(this, input, nameof(input));
+        Guard.Present(this, cameraFollow, nameof(cameraFollow));
+        Guard.Present(this, switcher, nameof(switcher));
+        Guard.Present(this, weather, nameof(weather));
+        Guard.Present(this, canvasRoot, nameof(canvasRoot));
+        Guard.Present(this, bladeMaterial, nameof(bladeMaterial));
         if (canvasRoot != null)
         {
             var go = new GameObject("Rain on the windscreen", typeof(RectTransform));

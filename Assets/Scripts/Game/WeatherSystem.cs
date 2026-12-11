@@ -30,6 +30,13 @@ public class WeatherSystem : MonoBehaviour
 
     void Awake()
     {
+        Guard.Present(this, session, nameof(session));
+        Guard.Present(this, dayNight, nameof(dayNight));
+        Guard.Present(this, follow, nameof(follow));
+        Guard.Present(this, dropMaterial, nameof(dropMaterial));
+        Guard.Filled(this, wetMaterials, nameof(wetMaterials));
+        Guard.Present(this, vehicleRoot, nameof(vehicleRoot));
+        Guard.Present(this, graphics, nameof(graphics));
         if (wetMaterials != null)
             foreach (Material m in wetMaterials)
                 if (m != null && m.HasProperty("_Smoothness") && !dryShine.ContainsKey(m)) dryShine[m] = m.GetFloat("_Smoothness");
