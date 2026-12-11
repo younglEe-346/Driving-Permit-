@@ -187,13 +187,13 @@ def weather():
 def events():
     v, p = "events", "police"
     return [Shot(v, 0.3, 4.4),                                                             # chapter title
-            Shot(v, ("label:Ambulance", -0.1), ("cue:ambulance passed", -0.5), volume=2.2, duck=0.7),
+            Shot(v, ("label:Ambulance", -0.1), ("cue:ambulance passed", -0.5), volume=1.6, duck=0.6),
             Shot(v, ("say:ev_2", -2.0), ("segment:flat", -0.15)),                            # the ball, the child, the stop
             Shot(v, "label:Flat tyre", ("cue:repaired", -0.2)),
             Shot(v, ("label:Crash damage", 0.1), ("label:Crash damage", 8.8)),
             Shot(p, "endcard", "segment:chase"),
-            Shot(p, "segment:chase", ("segment:chase", 3.8), volume=4.0, duck=1.0),
-            Shot(p, ("segment:chase", 6.4), ("segment:chase", 9.5), volume=4.0, duck=1.0),   # while it is still moving
+            Shot(p, "segment:chase", ("segment:chase", 3.8), volume=1.5, duck=0.55),
+            Shot(p, ("segment:chase", 6.4), ("segment:chase", 9.5), volume=1.5, duck=0.55),   # while it is still moving
             Shot(p, ("label:Busted", -0.2), ("label:Busted", 7.5), volume=1.6, duck=0.6)]
 
 
